@@ -21,17 +21,29 @@ function escapeAttr(str) {
   }[ch]));
 }
 
+const DEFAULT_CADENCE = { breakfast: 1, lunch: 2, dinner: 2 };
+
+export function normalizeMealRepeatCadence(rawCadence = null) {
+  const src = (rawCadence && typeof rawCadence === 'object') ? rawCadence : {};
+  return {
+    breakfast: Number(src.breakfast) || DEFAULT_CADENCE.breakfast,
+    lunch: Number(src.lunch) || DEFAULT_CADENCE.lunch,
+    dinner: Number(src.dinner) || DEFAULT_CADENCE.dinner
+  };
+}
+
 /**
  * Renders the full constraints configuration panel for Step 1 of the generator wizard.
  */
 export function renderConstraintsForm({
   daysVal = 7,
   startVal = '',
-  cadence = { breakfast: 1, lunch: 2, dinner: 2 },
+  cadence = DEFAULT_CADENCE,
   minFitScore = 0,
   maxFitScore = 100,
   skeletonGrid = {}
 } = {}) {
+  const resolvedCadence = normalizeMealRepeatCadence(cadence);
   const currentMin = typeof window !== 'undefined' && getState()?.prefs?.minFitScore !== undefined ? getState().prefs.minFitScore : minFitScore;
   const currentMax = typeof window !== 'undefined' && getState()?.prefs?.maxFitScore !== undefined ? getState().prefs.maxFitScore : maxFitScore;
   const currentGrid = typeof window !== 'undefined' && getState()?.skeletonGrid ? getState().skeletonGrid : skeletonGrid;
@@ -62,19 +74,19 @@ export function renderConstraintsForm({
         <div>
           <label for="wizard-cadence-breakfast" style="font-size:11px;font-weight:700;color:var(--text2);display:block;margin-bottom:4px;cursor:pointer">BREAKFAST REPEAT</label>
           <select id="wizard-cadence-breakfast" name="cadenceBreakfast" aria-label="Breakfast repeat cadence" class="select pp-constraint-input" style="width:100%" data-key="cadenceBreakfast">
-            ${[1,2,3,4,5,6,7].map(n => `<option value="${n}" ${n === cadence.breakfast ? 'selected' : ''}>${n} day${n > 1 ? 's' : ''}</option>`).join('')}
+            ${[1,2,3,4,5,6,7].map(n => `<option value="${n}" ${n === resolvedCadence.breakfast ? 'selected' : ''}>${n} day${n > 1 ? 's' : ''}</option>`).join('')}
           </select>
         </div>
         <div>
           <label for="wizard-cadence-lunch" style="font-size:11px;font-weight:700;color:var(--text2);display:block;margin-bottom:4px;cursor:pointer">LUNCH REPEAT</label>
           <select id="wizard-cadence-lunch" name="cadenceLunch" aria-label="Lunch repeat cadence" class="select pp-constraint-input" style="width:100%" data-key="cadenceLunch">
-            ${[1,2,3,4,5,6,7].map(n => `<option value="${n}" ${n === cadence.lunch ? 'selected' : ''}>${n} day${n > 1 ? 's' : ''}</option>`).join('')}
+            ${[1,2,3,4,5,6,7].map(n => `<option value="${n}" ${n === resolvedCadence.lunch ? 'selected' : ''}>${n} day${n > 1 ? 's' : ''}</option>`).join('')}
           </select>
         </div>
         <div>
           <label for="wizard-cadence-dinner" style="font-size:11px;font-weight:700;color:var(--text2);display:block;margin-bottom:4px;cursor:pointer">DINNER REPEAT</label>
           <select id="wizard-cadence-dinner" name="cadenceDinner" aria-label="Dinner repeat cadence" class="select pp-constraint-input" style="width:100%" data-key="cadenceDinner">
-            ${[1,2,3,4,5,6,7].map(n => `<option value="${n}" ${n === cadence.dinner ? 'selected' : ''}>${n} day${n > 1 ? 's' : ''}</option>`).join('')}
+            ${[1,2,3,4,5,6,7].map(n => `<option value="${n}" ${n === resolvedCadence.dinner ? 'selected' : ''}>${n} day${n > 1 ? 's' : ''}</option>`).join('')}
           </select>
         </div>
       </div>
@@ -105,18 +117,18 @@ export function bindConstraintEvents(container, onRender) {
       if (key === 'plannerStartDate') state.currentPlannerStartDate = val;
       if (key === 'cadenceBreakfast') {
         state.prefs = state.prefs || {};
-        state.prefs.mealRepeatCadence = state.prefs.mealRepeatCadence || {};
-        state.prefs.mealRepeatCadence.breakfast = parseInt(val, 10) || 1;
+        state.prefs.mealRepeatCadence = normalizeMealRepeatCadence(state.prefs.mealRepeatCadence);
+        state.prefs.mealRepeatCadence.breakfast = parseInt(val, 10) || DEFAULT_CADENCE.breakfast;
       }
       if (key === 'cadenceLunch') {
         state.prefs = state.prefs || {};
-        state.prefs.mealRepeatCadence = state.prefs.mealRepeatCadence || {};
-        state.prefs.mealRepeatCadence.lunch = parseInt(val, 10) || 2;
+        state.prefs.mealRepeatCadence = normalizeMealRepeatCadence(state.prefs.mealRepeatCadence);
+        state.prefs.mealRepeatCadence.lunch = parseInt(val, 10) || DEFAULT_CADENCE.lunch;
       }
       if (key === 'cadenceDinner') {
         state.prefs = state.prefs || {};
-        state.prefs.mealRepeatCadence = state.prefs.mealRepeatCadence || {};
-        state.prefs.mealRepeatCadence.dinner = parseInt(val, 10) || 2;
+        state.prefs.mealRepeatCadence = normalizeMealRepeatCadence(state.prefs.mealRepeatCadence);
+        state.prefs.mealRepeatCadence.dinner = parseInt(val, 10) || DEFAULT_CADENCE.dinner;
       }
 
       if (typeof window.saveState === 'function') window.saveState();

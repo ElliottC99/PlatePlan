@@ -238,7 +238,12 @@ export function generateMealPlan(options = {}) {
   const days = Number(options.days || state.currentPlannerDays || loadedPlan.days || 10) || 10;
   const startDateStr = options.startDate || state.currentPlannerStartDate || loadedPlan.dayDates?.[1]
     || loadedPlan.startDate || new Date().toISOString().split('T')[0];
-  const cadence = options.cadence || state.prefs?.mealRepeatCadence || { breakfast: 1, lunch: 2, dinner: 2 };
+  const rawCadence = options.cadence || state.prefs?.mealRepeatCadence || {};
+  const cadence = {
+    breakfast: Number(rawCadence.breakfast) || 1,
+    lunch: Number(rawCadence.lunch) || 2,
+    dinner: Number(rawCadence.dinner) || 2
+  };
   const minFitScore = Number(options.minFitScore !== undefined ? options.minFitScore : (state.prefs?.minFitScore || 0));
   const maxFitScore = Number(options.maxFitScore !== undefined ? options.maxFitScore : (state.prefs?.maxFitScore || 100));
   const skeletonGrid = options.skeletonGrid || state.skeletonGrid || {};
@@ -284,14 +289,21 @@ export function generateMealPlan(options = {}) {
   );
 
   const getFilteredRecipes = (type) => {
-    const matching = allRecipes.filter(r => {
+    const scoredByBaseId = new Map();
+    for (const r of allRecipes) {
       const types = (r.types || [r.type || 'dinner']).map(t => String(t).toLowerCase());
-      if (!types.includes(type)) return false;
+      if (!types.includes(type)) continue;
       const scoreObj = calculateMealFitScore(r, type, { activeProfile: 'everyone', variant: r._variant || 'original', portionScaled: true });
       const score = Number(scoreObj?.score || 0);
-      if (score < minFitScore || score > maxFitScore) return false;
-      return true;
-    });
+      if (score < minFitScore || score > maxFitScore) continue;
+      // Keep only the highest-scoring in-scope variant per base recipe so original & enhanced never repeat back-to-back
+      const baseId = String(r.originalId || r.id).split('::')[0];
+      const existing = scoredByBaseId.get(baseId);
+      if (!existing || score > existing.score) {
+        scoredByBaseId.set(baseId, { recipe: r, score });
+      }
+    }
+    const matching = Array.from(scoredByBaseId.values()).map(entry => entry.recipe);
 
     if (recentUsageMap && recentUsageMap.size > 0 && matching.length > 0) {
       const freshCandidates = matching.filter(r => !recentUsageMap.has(r.id) && !recentUsageMap.has(r.originalId));
