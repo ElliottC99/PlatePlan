@@ -264,7 +264,34 @@ const plan = {
   assert.equal(aliasCand.baseline?.id, 'prod_ses', 'Solver must resolve cleaned root-item aliases');
   const subNameCand = buildLineCandidates({ name: 'White Sesame Seeds', qty: 20, unit: 'g' }, 'white sesame seeds', idx);
   assert.equal(subNameCand.baseline?.id, 'prod_ses', 'Solver must resolve sub-type names');
-  console.log('✓ Unified hierarchy category index & alias parity passed');
+
+  // Productless Root Item with a category field must NEVER fall through into Category sweep (e.g. Chipotle Paste -> Miso Sachets, Coriander -> Cauliflower)
+  const prodlessIngs = [
+    ...hierIngs,
+    { id: 'ing_chipotle', name: 'Chipotle Paste', category: 'Sauces & Pastes', subtypes: [] },
+    { id: 'ing_miso', name: 'Miso', category: 'Sauces & Pastes', subtypes: [{ id: 'sub_miso', name: 'Miso Sachets' }] },
+    { id: 'ing_coriander', name: 'Coriander', category: 'Produce', subtypes: [] },
+    { id: 'ing_cauli', name: 'Cauliflower', category: 'Produce', subtypes: [{ id: 'sub_cauli', name: 'Cauliflower' }] }
+  ];
+  const prodlessProds = [
+    ...hierProds,
+    { id: 'prod_miso', name: 'Miso Sachets', ingredientId: 'ing_miso', subtypeId: 'sub_miso', category: 'Sauces & Pastes', cal: 60, prot: 5 },
+    { id: 'prod_cauli', name: 'Extra Large Cauliflower', ingredientId: 'ing_cauli', subtypeId: 'sub_cauli', category: 'Produce', cal: 25, prot: 2 }
+  ];
+  const idxProdless = buildCatalogIndex(prodlessProds, prodlessIngs);
+  const chipotleCand = buildLineCandidates(
+    { name: 'Chipotle Paste', ingredientId: 'ing_chipotle', category: 'Sauces & Pastes', qty: 20, unit: 'g' },
+    'ing_chipotle',
+    idxProdless
+  );
+  assert.equal(chipotleCand.baseline, null, 'Productless Root Item Chipotle Paste must NOT fall through to Miso Sachets');
+  const corianderCand = buildLineCandidates(
+    { name: 'Coriander', ingredientId: 'ing_coriander', category: 'Produce', qty: 10, unit: 'g' },
+    'ing_coriander',
+    idxProdless
+  );
+  assert.equal(corianderCand.baseline, null, 'Productless Root Item Coriander must NOT fall through to Extra Large Cauliflower');
+  console.log('✓ Unified hierarchy category index, alias parity & productless Root Item isolation passed');
 }
 
 // 6. Live automatic picks + manual substitutions only (no stale productSelections, no 7-day bare-slot bleed, global swaps honored)

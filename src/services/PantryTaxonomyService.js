@@ -730,11 +730,13 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
         const best = pickBestProduct(candidatePool);
         if (best) return best;
       }
+      // Keep productless Root Items isolated — never fall through to a broad Category sweep
+      return null;
     }
   }
 
-  // 3. If bound to a Category (sweeps all root items & sub-types linked to that category through the hierarchy)
-  if (cat) {
+  // 3. If bound to a Category — ONLY when genuinely bound to a Category (no subId and no ingId)
+  if (!subId && !ingId && cat) {
     const normCat = String(cat).trim().toLowerCase();
     const candidatePool = index.productsByCategoryLower.get(normCat) || [];
     if (candidatePool.length > 0) {

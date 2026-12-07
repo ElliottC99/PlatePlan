@@ -351,10 +351,14 @@ export function buildLineCandidates(line, lineKey, index, { criterion = 'highest
       const defProd = index.productsById.get(String(rootItem.defaultProductId));
       if (defProd) return { pool: [defProd], baseline: defProd, pinned: false, bindingLevel: 'ingredient' };
     }
+    // Keep productless Root Items isolated — never fall through to a broad Category sweep
+    if (rootItem) {
+      return { pool: [], baseline: null, pinned: false, bindingLevel: 'ingredient' };
+    }
   }
 
-  // 3. Category binding (sweeps all root items and sub-types linked to that category through the hierarchy)
-  if (cat) {
+  // 3. Category binding — ONLY when genuinely bound to a Category (no subId and no ingId)
+  if (!subId && !ingId && cat) {
     const normCat = String(cat).trim().toLowerCase();
     const rawPool = index.productsByCategoryLower.get(normCat) || [];
     if (rawPool.length > 0) {
