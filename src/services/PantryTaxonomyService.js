@@ -733,26 +733,7 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
     }
   }
 
-  // 2b. Exact product / root item name match BEFORE broad category sweep
-  const rawNameEarly = String(line.name || line.matchedName || line.ingredient || '').trim().toLowerCase();
-  if (!ingId && !subId && rawNameEarly) {
-    const nameMatchedEarly = index.productsByNameLower.get(rawNameEarly);
-    if (nameMatchedEarly) return nameMatchedEarly;
-    const exactRootEarly = index.ingredientsByNameLower.get(rawNameEarly);
-    if (exactRootEarly) {
-      if (exactRootEarly.defaultProductId) {
-        const def = index.productsById.get(String(exactRootEarly.defaultProductId));
-        if (def) return def;
-      }
-      const rootPool = index.productsByIngredientId.get(String(exactRootEarly.id)) || [];
-      if (rootPool.length > 0) {
-        const best = pickBestProduct(rootPool);
-        if (best) return best;
-      }
-    }
-  }
-
-  // 3. If bound to a Category (cascade to all sub-types under root items in the category)
+  // 3. If bound to a Category (sweeps all root items & sub-types linked to that category through the hierarchy)
   if (cat) {
     const normCat = String(cat).trim().toLowerCase();
     const candidatePool = index.productsByCategoryLower.get(normCat) || [];

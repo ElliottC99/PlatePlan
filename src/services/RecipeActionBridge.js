@@ -40,12 +40,13 @@ export function routeRecipeAction(actionName, target, event, parseArgsString) {
     const mealType = ds.mealType || args[4] || null;
     const rawTargetServes = ds.targetServes ?? args[5] ?? null;
     const targetServes = rawTargetServes !== null && rawTargetServes !== '' ? Number(rawTargetServes) : null;
+    const dayKey = ds.dayKey || args[6] || null;
 
     if (recipeId) {
       if (typeof window.viewRecipe === 'function') {
-        window.viewRecipe(recipeId, instanceId, variant, targetPerson, mealType, targetServes);
+        window.viewRecipe(recipeId, instanceId, variant, targetPerson, mealType, targetServes, dayKey);
       } else if (typeof window.openRecipeModal === 'function') {
-        window.openRecipeModal(recipeId, instanceId, variant, targetPerson, mealType, targetServes);
+        window.openRecipeModal(recipeId, instanceId, variant, targetPerson, mealType, targetServes, dayKey);
       }
     }
     return true;

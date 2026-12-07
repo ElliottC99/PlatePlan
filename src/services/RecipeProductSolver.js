@@ -13,6 +13,7 @@ import {
   classifyIngredientRole
 } from './NutritionService.js';
 import { compareProductsByStrategy } from './PantryHierarchyService.js';
+import { cleanIngredientPhraseForAlias, stemIngredientName } from './RecipeIngredientParser.js';
 import {
   DEFAULT_SPLITS,
   resolveFitScoreParams,
@@ -87,6 +88,22 @@ export function buildCatalogIndex(products = [], ingredients = []) {
   const ingredientsByNameLower = new Map();
   const subtypeById = new Map();
   const subtypeToRootId = new Map();
+  const subtypesByNameLower = new Map();
+  const aliasToRoot = new Map();
+  const aliasToSubtype = new Map();
+
+  const registerAliases = (aliases, targetMap, targetVal) => {
+    if (!Array.isArray(aliases)) return;
+    for (const a of aliases) {
+      const aRaw = String(a || '').trim().toLowerCase();
+      if (!aRaw) continue;
+      if (!targetMap.has(aRaw)) targetMap.set(aRaw, targetVal);
+      const aClean = cleanIngredientPhraseForAlias(aRaw) || aRaw;
+      if (aClean && !targetMap.has(aClean)) targetMap.set(aClean, targetVal);
+      const aStem = stemIngredientName(aClean);
+      if (aStem && !targetMap.has(aStem)) targetMap.set(aStem, targetVal);
+    }
+  };
 
   for (const ing of ingsList) {
     if (!ing || !ing.id) continue;
@@ -96,12 +113,18 @@ export function buildCatalogIndex(products = [], ingredients = []) {
     if (nameKey && !ingredientsByNameLower.has(nameKey)) {
       ingredientsByNameLower.set(nameKey, ing);
     }
+    registerAliases(ing.aliases, aliasToRoot, ing);
     if (Array.isArray(ing.subtypes)) {
       for (const sub of ing.subtypes) {
         if (!sub || !sub.id) continue;
         const subIdStr = String(sub.id);
         subtypeById.set(subIdStr, sub);
         subtypeToRootId.set(subIdStr, idStr);
+        const subNameKey = String(sub.name || '').trim().toLowerCase();
+        if (subNameKey && !subtypesByNameLower.has(subNameKey)) {
+          subtypesByNameLower.set(subNameKey, sub);
+        }
+        registerAliases(sub.aliases, aliasToSubtype, sub);
       }
     }
   }
@@ -144,15 +167,22 @@ export function buildCatalogIndex(products = [], ingredients = []) {
       }
     }
 
-    const cat = String(prod.category || prod.cat || '').trim().toLowerCase();
-    if (cat) {
-      pushToMap(productsByCategoryLower, cat, prod);
+    // Derive category through the hierarchy (parent Root Item -> Category) when linked.
+    // Only fall back to prod.category for unlinked/orphaned products (or when parent Root Item has no category set).
+    const parentRootId = (subId ? subtypeToRootId.get(String(subId)) : null) || rootId;
+    const parentRoot = parentRootId ? ingredientsById.get(String(parentRootId)) : null;
+    const parentHasCategory = Boolean(parentRoot && String(parentRoot.category || parentRoot.cat || '').trim());
+    if (!parentHasCategory) {
+      const cat = String(prod.category || prod.cat || '').trim().toLowerCase();
+      if (cat) {
+        pushToMap(productsByCategoryLower, cat, prod);
+      }
     }
   }
 
-  // Also ensure category index includes products belonging to root items in that category
+  // Hierarchy-authoritative category index: all products under Root Items & Sub-Types belonging to each category
   for (const ing of ingsList) {
-    const cat = String(ing?.category || '').trim().toLowerCase();
+    const cat = String(ing?.category || ing?.cat || '').trim().toLowerCase();
     if (!cat || !ing?.id) continue;
     const rootProds = productsByIngredientId.get(String(ing.id)) || [];
     for (const prod of rootProds) {
@@ -174,7 +204,10 @@ export function buildCatalogIndex(products = [], ingredients = []) {
     ingredientsById,
     ingredientsByNameLower,
     subtypeById,
-    subtypeToRootId
+    subtypeToRootId,
+    subtypesByNameLower,
+    aliasToRoot,
+    aliasToSubtype
   };
 
   if (Array.isArray(products)) {
@@ -320,25 +353,7 @@ export function buildLineCandidates(line, lineKey, index, { criterion = 'highest
     }
   }
 
-  // 2b. Exact product or root-item name match BEFORE broad category sweep
-  // Prevents a named ingredient with only a categoryId (e.g. "Harissa Paste" in "Sauces")
-  // from being swept into an unrelated product in the same category (e.g. "Passata").
-  const rawNameEarly = String(line.name || line.matchedName || line.ingredient || '').trim().toLowerCase();
-  if (!ingId && !subId && rawNameEarly) {
-    const exactProdEarly = index.productsByNameLower.get(rawNameEarly);
-    if (exactProdEarly) return { pool: [exactProdEarly], baseline: exactProdEarly, pinned: false, bindingLevel: 'name' };
-
-    const exactRootEarly = index.ingredientsByNameLower.get(rawNameEarly);
-    if (exactRootEarly) {
-      const rootPool = index.productsByIngredientId.get(String(exactRootEarly.id)) || [];
-      if (rootPool.length > 0) {
-        const baseline = pickBaselineFromPool(rootPool, exactRootEarly.defaultProductId, criterion, { respectExplicitAutoDefault: true });
-        return { pool: rootPool, baseline, pinned: false, bindingLevel: 'name' };
-      }
-    }
-  }
-
-  // 3. Category binding (guarded by culinary role + discrete item weight)
+  // 3. Category binding (sweeps all root items and sub-types linked to that category through the hierarchy)
   if (cat) {
     const normCat = String(cat).trim().toLowerCase();
     const rawPool = index.productsByCategoryLower.get(normCat) || [];
@@ -369,20 +384,47 @@ export function buildLineCandidates(line, lineKey, index, { criterion = 'highest
     if (matched) return { pool: [matched], baseline: matched, pinned: true, bindingLevel: 'product' };
   }
 
-  // 5. Name fallback (exact product or exact root item name)
+  // 5. Name / alias / sub-type fallback (unified with PantryTaxonomyService.resolveDynamicProductForIngredient)
   const rawName = String(line.name || line.matchedName || line.ingredient || '').trim().toLowerCase();
   if (rawName) {
     const exactProd = index.productsByNameLower.get(rawName);
     if (exactProd) return { pool: [exactProd], baseline: exactProd, pinned: false, bindingLevel: 'name' };
 
-    const exactRoot = index.ingredientsByNameLower.get(rawName);
-    if (exactRoot) {
-      const rootPool = index.productsByIngredientId.get(String(exactRoot.id)) || [];
-      if (rootPool.length > 0) {
-        const baseline = pickBaselineFromPool(rootPool, exactRoot.defaultProductId, criterion, { respectExplicitAutoDefault: true });
-        return { pool: rootPool, baseline, pinned: false, bindingLevel: 'name' };
-      }
-    }
+    const resolveRootCand = (root) => {
+      if (!root) return null;
+      const rootPool = index.productsByIngredientId.get(String(root.id)) || [];
+      const defProd = root.defaultProductId ? index.productsById.get(String(root.defaultProductId)) : null;
+      const pool = defProd && !rootPool.includes(defProd) ? [defProd, ...rootPool] : rootPool;
+      if (pool.length === 0) return null;
+      const baseline = pickBaselineFromPool(pool, root.defaultProductId, criterion, { respectExplicitAutoDefault: true });
+      return { pool, baseline, pinned: false, bindingLevel: 'name' };
+    };
+
+    const resolveSubCand = (sub) => {
+      if (!sub) return null;
+      const subPool = index.productsBySubtypeId.get(String(sub.id)) || [];
+      const defProd = sub.defaultProductId ? index.productsById.get(String(sub.defaultProductId)) : null;
+      const pool = defProd && !subPool.includes(defProd) ? [defProd, ...subPool] : subPool;
+      if (pool.length === 0) return null;
+      const baseline = pickBaselineFromPool(pool, sub.defaultProductId, criterion, { respectExplicitAutoDefault: true });
+      return { pool, baseline, pinned: false, bindingLevel: 'name' };
+    };
+
+    const exactRootRes = resolveRootCand(index.ingredientsByNameLower.get(rawName));
+    if (exactRootRes) return exactRootRes;
+
+    const exactSubRes = resolveSubCand(index.subtypesByNameLower.get(rawName));
+    if (exactSubRes) return exactSubRes;
+
+    const rawClean = cleanIngredientPhraseForAlias(rawName) || rawName;
+    const rawStem = stemIngredientName(rawClean);
+    const aliasRoot = index.aliasToRoot.get(rawName) || index.aliasToRoot.get(rawClean) || index.aliasToRoot.get(rawStem);
+    const aliasRootRes = resolveRootCand(aliasRoot);
+    if (aliasRootRes) return aliasRootRes;
+
+    const aliasSub = index.aliasToSubtype.get(rawName) || index.aliasToSubtype.get(rawClean) || index.aliasToSubtype.get(rawStem);
+    const aliasSubRes = resolveSubCand(aliasSub);
+    if (aliasSubRes) return aliasSubRes;
   }
 
   return { pool: [], baseline: null, pinned: false, bindingLevel: 'none' };
