@@ -235,6 +235,30 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
     const normMealType = ['breakfast', 'lunch', 'dinner', 'snack', 'snacking'].includes(String(mealType || '').toLowerCase())
       ? (String(mealType).toLowerCase() === 'snacking' ? 'snack' : String(mealType).toLowerCase())
       : 'dinner';
+    // Build manual swap overrides for this slot (plan.substitutions + instanceProductOverrides ONLY — never stale auto-frozen plan.productSelections)
+    const stateOverrides = appState.overrides || {};
+    const instanceProductOverrides = stateOverrides?.[cookingEventId]?.productOverrides || stateOverrides?.[cookingEventId]?.substitutions || {};
+    const planSubstitutions = activePlan.substitutions || {};
+
+    const slotManualOverrides = {};
+    // 1. Unscoped global manual swaps (keys without ':')
+    for (const [k, v] of Object.entries(planSubstitutions)) {
+      if (!v || k.includes(':')) continue;
+      slotManualOverrides[k] = typeof v === 'object' ? (v.productId || v.id) : v;
+    }
+    // 2. Event-scoped manual swaps (iterate lowest-to-highest priority so candidateEventIds[0] wins, matching line lookup precedence)
+    for (const evId of [...candidateEventIds].reverse()) {
+      const prefix = `${evId}:`;
+      for (const [k, v] of Object.entries(planSubstitutions)) {
+        if (!v || !k.startsWith(prefix)) continue;
+        slotManualOverrides[k.slice(prefix.length)] = typeof v === 'object' ? (v.productId || v.id) : v;
+      }
+    }
+    for (const [k, v] of Object.entries(instanceProductOverrides)) {
+      if (!v) continue;
+      slotManualOverrides[k] = typeof v === 'object' ? (v.productId || v.id) : v;
+    }
+
     const solvedForSlot = (productsBank.length > 0 && typeof solveOptimalRecipeProducts === 'function')
       ? solveOptimalRecipeProducts(fullRecipe, {
           variant,
@@ -242,7 +266,8 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
           activeProfile,
           products: productsBank,
           ingredients: ingredientsBank,
-          preferences: appState.preferences || appState.userPrefs || appState.settings || {}
+          preferences: appState.preferences || appState.userPrefs || appState.settings || {},
+          ...(Object.keys(slotManualOverrides).length > 0 ? { productOverrides: slotManualOverrides } : {})
         })
       : null;
 
@@ -264,11 +289,6 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
 
       const canonicalIngId = getCanonicalIngredientId(ing, ingredientsBank);
 
-      const stateOverrides = appState.overrides || {};
-      const instanceProductOverrides = stateOverrides?.[cookingEventId]?.productOverrides || stateOverrides?.[cookingEventId]?.substitutions || {};
-      const planSubstitutions = activePlan.substitutions || {};
-      const planProductSelections = activePlan.productSelections || {};
-
       const lookupKeys = subId
         ? [lineKey, subId, ing.subtypeId, ing.subTypeId, ing.bankId, ing.productId].filter(Boolean).map(String)
         : [
@@ -281,14 +301,14 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
         ? [subId, ing.subtypeId, ing.subTypeId, ing.bankId, ing.productId].filter(Boolean).map(String)
         : [canonicalIngId, ing.bankId, ing.productId, ing.id, ing.ingredientId, ing.groupId, ingId, rawName].filter(Boolean).map(String);
 
+      // Manual swaps only (instanceProductOverrides > scoped plan.substitutions > global plan.substitutions).
+      // Automatic picks always come live from solveOptimalRecipeProducts so Pantry/Recipe fixes propagate immediately.
       let overriddenProductId = null;
       for (const evId of candidateEventIds) {
         for (const k of lookupKeys) {
           if (instanceProductOverrides?.[k]) { overriddenProductId = instanceProductOverrides[k]; break; }
           const scopedSub = planSubstitutions?.[`${evId}:${k}`];
           if (scopedSub) { overriddenProductId = typeof scopedSub === 'object' ? (scopedSub.productId || scopedSub.id) : scopedSub; break; }
-          const scopedSel = planProductSelections?.[`${evId}:${k}`];
-          if (scopedSel) { overriddenProductId = typeof scopedSel === 'object' ? (scopedSel.productId || scopedSel.id) : scopedSel; break; }
         }
         if (overriddenProductId) break;
       }
@@ -296,8 +316,6 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
         for (const k of globalLookupKeys) {
           const globalSub = planSubstitutions?.[k];
           if (globalSub) { overriddenProductId = typeof globalSub === 'object' ? (globalSub.productId || globalSub.id) : globalSub; break; }
-          const globalSel = planProductSelections?.[k];
-          if (globalSel) { overriddenProductId = typeof globalSel === 'object' ? (globalSel.productId || globalSel.id) : globalSel; break; }
         }
       }
 

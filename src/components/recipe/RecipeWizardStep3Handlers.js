@@ -17,6 +17,7 @@ import { cleanIngredientPhraseForAlias, stemIngredientName } from '../../service
 import { renderMacroBreakdownCrossbar } from './RecipeWizardStep3View.js';
 import { renderFitScoreBadge } from '../FitScoreBadge.js';
 import { resolveDynamicProductForIngredient } from '../../services/PantryTaxonomyService.js';
+import { solveOptimalRecipeProducts, buildRecipeLineKeys } from '../../services/RecipeProductSolver.js';
 
 function escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, ch => ({
@@ -44,8 +45,8 @@ export function recalculateWizardMacros(recipeObj) {
 
   const state = (typeof getState === 'function' ? getState() : (typeof window !== 'undefined' && typeof window.getState === 'function' ? window.getState() : {})) || {};
   const globalProducts = Array.isArray(state.products) ? state.products : [];
-  const globalIngredients = Array.isArray(state.rootItems) 
-    ? state.rootItems 
+  const globalIngredients = (Array.isArray(state.rootItems) && state.rootItems.length > 0)
+    ? state.rootItems
     : (Array.isArray(state.ingredients) ? state.ingredients : []);
 
   const allIngredients = (recipeObj.ingredientSections && recipeObj.ingredientSections.length > 0)
@@ -56,16 +57,32 @@ export function recalculateWizardMacros(recipeObj) {
     ? window.NutritionService.calculateItemNutrition
     : calculateItemNutrition;
 
+  const lineKeys = buildRecipeLineKeys(allIngredients);
+  const wizardMealType = (Array.isArray(recipeObj.types) && recipeObj.types[0])
+    ? String(recipeObj.types[0]).toLowerCase()
+    : (recipeObj.mealType || 'all');
+  const solved = (globalProducts.length > 0 && typeof solveOptimalRecipeProducts === 'function')
+    ? solveOptimalRecipeProducts(recipeObj, {
+        variant: wizardState?.activeVariant || 'original',
+        mealType: wizardMealType,
+        activeProfile: 'everyone',
+        products: globalProducts,
+        ingredients: globalIngredients,
+        preferences: state.preferences || state.userPrefs || state.settings || {}
+      })
+    : null;
+
   let totalCal = 0;
   let totalProt = 0;
   let totalCarb = 0;
   let totalFat = 0;
 
-  allIngredients.forEach(item => {
+  allIngredients.forEach((item, idx) => {
     if (!item || item.excludeNutrition) return;
-    const matchedProduct = resolveProductForIngredient(item, {
+    const matchedProduct = solved?.selections?.get(lineKeys[idx]) || resolveProductForIngredient(item, {
       products: globalProducts,
-      ingredients: globalIngredients
+      ingredients: globalIngredients,
+      preferences: state.preferences || state.userPrefs || state.settings || {}
     });
 
     if (matchedProduct) {

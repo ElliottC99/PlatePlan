@@ -28,12 +28,12 @@ export function renderWizardStep2(plan) {
       const sC = daySlots[m + 'C'];
       if (sE && typeof window.getPlanSlotInfo === 'function' && typeof window.getPlannedSlotNutrition === 'function') {
         const info = window.getPlanSlotInfo(sE);
-        const nut = window.getPlannedSlotNutrition(info?.active, m + 'E', info?.instanceId, plan);
+        const nut = window.getPlannedSlotNutrition(info?.active, m + 'E', info?.instanceId, plan, d);
         if (nut) { eCal += nut.cal || 0; eProt += nut.prot || 0; }
       }
       if (sC && typeof window.getPlanSlotInfo === 'function' && typeof window.getPlannedSlotNutrition === 'function') {
         const info = window.getPlanSlotInfo(sC);
-        const nut = window.getPlannedSlotNutrition(info?.active, m + 'C', info?.instanceId, plan);
+        const nut = window.getPlannedSlotNutrition(info?.active, m + 'C', info?.instanceId, plan, d);
         if (nut) { cCal += nut.cal || 0; cProt += nut.prot || 0; }
       }
     });
