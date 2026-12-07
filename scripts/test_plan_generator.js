@@ -14,7 +14,9 @@ process.env.TZ = 'UTC';
 global.window = global.window || {};
 global.localStorage = global.localStorage || { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
-const { generateWeeklyPlan, detectPrimaryProteinKeyword } = await import('../src/services/MealPlanGeneratorService.js');
+const { generateWeeklyPlan, generateMealPlan, detectPrimaryProteinKeyword } = await import('../src/services/MealPlanGeneratorService.js');
+const { renderConstraintsForm, bindConstraintEvents } = await import('../src/components/generator/GeneratorConstraintsForm.js');
+const { getState } = await import('../src/store/coreState.js');
 
 // High-protein vegetarian recipe fixtures
 const mockRecipes = [
@@ -123,5 +125,71 @@ assert.deepEqual(
 
 // --- No stock summary on the plan ---
 assert.equal('pantrySummary' in plan, false, 'plan has no pantrySummary');
+
+// --- Cadence repeat regression: changing breakfast preserves lunch/dinner defaults, and dinner: 1 never repeats back-to-back ---
+{
+  const st = getState();
+  st.prefs = {};
+  const breakfastInput = { dataset: { key: 'cadenceBreakfast' }, value: '4', onchange: null };
+  const fakeContainer = {
+    querySelectorAll(sel) {
+      if (sel === '.pp-constraint-input') return [breakfastInput];
+      return [];
+    }
+  };
+  bindConstraintEvents(fakeContainer, () => {});
+  breakfastInput.onchange({ target: breakfastInput });
+
+  assert.deepEqual(
+    st.prefs.mealRepeatCadence,
+    { breakfast: 4, lunch: 2, dinner: 2 },
+    'Changing breakfast repeat must preserve lunch and dinner defaults instead of resetting them to undefined'
+  );
+
+  // Render with partial cadence object must still mark default lunch=2 and dinner=2 selected
+  const html = renderConstraintsForm({ cadence: { breakfast: 4 } });
+  assert.ok(html.includes('id="wizard-cadence-breakfast"'));
+  assert.ok(html.includes('<option value="4" selected>4 days</option>'));
+  assert.ok(html.includes('<option value="2" selected>2 days</option>'));
+
+  // Generating with dinner repeat = 1 must not repeat the same dinner back-to-back even when a recipe has original + enhanced variants
+  const dinnerFixtures = [
+    {
+      id: 'rec_d1',
+      name: 'Dinner One',
+      serves: 2,
+      types: ['dinner'],
+      macros: { calories: 650, protein: 48 },
+      enhanced: { name: 'Dinner One (Enhanced)', serves: 2, macros: { calories: 640, protein: 52 } }
+    },
+    {
+      id: 'rec_d2',
+      name: 'Dinner Two',
+      serves: 2,
+      types: ['dinner'],
+      macros: { calories: 660, protein: 46 }
+    },
+    {
+      id: 'rec_d3',
+      name: 'Dinner Three',
+      serves: 2,
+      types: ['dinner'],
+      macros: { calories: 645, protein: 49 }
+    }
+  ];
+  const autoPlan = generateMealPlan({
+    days: 3,
+    startDate: '2026-12-09',
+    cadence: { breakfast: 4, lunch: 2, dinner: 1 },
+    minFitScore: 0,
+    maxFitScore: 100,
+    recipes: dinnerFixtures,
+    products: [],
+    ingredients: []
+  });
+  const dinnerIds = [1, 2, 3].map(d => autoPlan.slots[d].dinnerE.recipeId);
+  assert.notEqual(dinnerIds[0], dinnerIds[1], `Dinner repeat=1 must not repeat ${dinnerIds[0]} on Day 1 and Day 2`);
+  assert.notEqual(dinnerIds[1], dinnerIds[2], `Dinner repeat=1 must not repeat ${dinnerIds[1]} on Day 2 and Day 3`);
+}
 
 console.log('test_plan_generator: all assertions passed');

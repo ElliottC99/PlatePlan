@@ -68,7 +68,7 @@ export function renderPlannerWizard() {
     const daysVal = getState().currentPlannerDays || getState().currentPlan?.days || 10;
     const today = new Date().toISOString().split('T')[0];
     const startVal = getState().currentPlannerStartDate || getState().currentPlan?.dayDates?.[1] || today;
-    const cadence = getState()?.prefs?.mealRepeatCadence || { breakfast: 1, lunch: 2, dinner: 2 };
+    const cadence = { breakfast: 1, lunch: 2, dinner: 2, ...(getState()?.prefs?.mealRepeatCadence || {}) };
     const minFitScore = getState()?.prefs?.minFitScore || 0;
     const rawPinned = getState()?.currentPlanOptions?.pinnedMeals?.pinnedRecipes 
       || getState()?.currentPlanOptions?.pinnedMeals 
