@@ -487,8 +487,8 @@ export function renderDataQualityView() {
           </div>
         `)}
 
-        <!-- 6. UNLINKED RECIPE INGREDIENTS CARD -->
-        ${renderAuditCard('Unlinked Recipe Ingredients', '⚠️', audit.unmappedItems, (item) => `
+        <!-- 6. UNLINKED & PRODUCTLESS RECIPE INGREDIENTS CARD -->
+        ${renderAuditCard('Unlinked & Productless Recipe Ingredients', '⚠️', audit.unmappedItems, (item) => `
           <div style="padding:12px 14px; background:var(--surface2); border:1px solid var(--border,#e7e5e4); border-radius:10px; display:flex; align-items:center; justify-content:space-between; gap:12px;">
             <div style="min-width:0;">
               <strong style="font-size:13.5px; color:var(--text);">${escapeHtml(item.recipeName)}</strong>
