@@ -111,7 +111,7 @@ export function renderToday() {
     getTodayMealCards(dayPlan, slot.type).map(card => ({ slot, ...card }))
   );
 
-  const { totals, targets, profileNames } = computeTodayNutritionSummary(dayPlan, plan, state);
+  const { totals, targets, profileNames } = computeTodayNutritionSummary(dayPlan, plan, state, dayKey);
 
   const macrosHtml = renderTodayMacrosCard(totals, targets, profileNames);
   const cardsHtml = allMealCards.map(({ slot, ...card }) => 
@@ -128,7 +128,7 @@ export function renderToday() {
 /**
  * Computes per-person planned daily Calorie and Protein totals and targets for Elliott and Chloe.
  */
-export function computeTodayNutritionSummary(dayPlan = {}, plan = null, stateObj = null) {
+export function computeTodayNutritionSummary(dayPlan = {}, plan = null, stateObj = null, dayKey = null) {
   const state = stateObj || getState() || {};
   const activePlan = plan || state.currentPlan || {};
 
@@ -150,14 +150,14 @@ export function computeTodayNutritionSummary(dayPlan = {}, plan = null, stateObj
 
     const infoE = resolveSlot(rawE || legacy);
     if (infoE) {
-      const nutE = getPlannedSlotNutrition(infoE.active, `${mealType}E`, infoE.instanceId, activePlan);
+      const nutE = getPlannedSlotNutrition(infoE.active, `${mealType}E`, infoE.instanceId, activePlan, dayKey);
       totals.elliott.calories += Number(nutE?.cal || 0);
       totals.elliott.protein += Number(nutE?.prot || 0);
     }
 
     const infoC = resolveSlot(rawC || legacy);
     if (infoC) {
-      const nutC = getPlannedSlotNutrition(infoC.active, `${mealType}C`, infoC.instanceId, activePlan);
+      const nutC = getPlannedSlotNutrition(infoC.active, `${mealType}C`, infoC.instanceId, activePlan, dayKey);
       totals.chloe.calories += Number(nutC?.cal || 0);
       totals.chloe.protein += Number(nutC?.prot || 0);
     }

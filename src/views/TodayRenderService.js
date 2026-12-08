@@ -121,13 +121,16 @@ export function renderTodayMealCard(slot, { info: slotInfo, person }, eatenMeals
   const personLabel = person === 'e' ? ' · Elliott' : person === 'c' ? ' · Chloe' : '';
   const activeProfile = person === 'e' ? 'elliott' : person === 'c' ? 'chloe' : 'everyone';
   const currentPlan = typeof getState === 'function' ? (getState()?.currentPlan || null) : null;
-  const slotSuffix = person === 'e' ? 'E' : (person === 'c' ? 'C' : '');
-  const candidateEventIds = [
-    slotInfo.instanceId,
-    dayKey && slotSuffix ? `${dayKey}_${slot.type}${slotSuffix}` : null,
-    dayKey ? `${dayKey}_${slot.type}E` : null,
-    dayKey ? `${dayKey}_${slot.type}` : null
-  ].filter(Boolean);
+  const candidateEventIds = (person === 'e')
+    ? [slotInfo.instanceId, dayKey ? `${dayKey}_${slot.type}E` : null, dayKey ? `${dayKey}_${slot.type}_E` : null].filter(Boolean)
+    : (person === 'c')
+      ? [slotInfo.instanceId, dayKey ? `${dayKey}_${slot.type}C` : null, dayKey ? `${dayKey}_${slot.type}_C` : null].filter(Boolean)
+      : [
+          slotInfo.instanceId,
+          dayKey ? `${dayKey}_${slot.type}E` : null,
+          dayKey ? `${dayKey}_${slot.type}C` : null,
+          dayKey ? `${dayKey}_${slot.type}` : null
+        ].filter(Boolean);
   const productOverrides = extractSlotProductOverrides(currentPlan, candidateEventIds);
   const fitBadge = renderFitScoreBadge(slotInfo.recipe || recipe, slot.type, {
     activeProfile,
@@ -188,7 +191,7 @@ export function renderTodayMealCard(slot, { info: slotInfo, person }, eatenMeals
             ${formatRecipeTime(recipe.prepTime || recipe.time) ? `<span>⏱️ ${escapeHtml(formatRecipeTime(recipe.prepTime || recipe.time))}</span>` : ''}
           </div>
         </div>
-        <button class="btn sm" type="button" data-action="view-recipe" data-recipe-id="${escapeAttr(recipe.id)}" data-instance-id="${escapeAttr(slotInfo.instanceId || '')}" data-variant="${escapeAttr(slotInfo.variant || 'original')}" data-target-person="${escapeAttr(person || 'both')}" data-meal-type="${escapeAttr(slot.type || '')}" data-target-serves="${person === 'both' || !person ? 2 : 1}" style="font-size:13px; font-weight:600; border-radius:var(--radius-control); padding:6px 12px; white-space:nowrap;">
+        <button class="btn sm" type="button" data-action="view-recipe" data-recipe-id="${escapeAttr(recipe.id)}" data-instance-id="${escapeAttr(slotInfo.instanceId || '')}" data-day-key="${escapeAttr(dayKey || '')}" data-variant="${escapeAttr(slotInfo.variant || 'original')}" data-target-person="${escapeAttr(person || 'both')}" data-meal-type="${escapeAttr(slot.type || '')}" data-target-serves="${person === 'both' || !person ? 2 : 1}" style="font-size:13px; font-weight:600; border-radius:var(--radius-control); padding:6px 12px; white-space:nowrap;">
           View
         </button>
       </div>

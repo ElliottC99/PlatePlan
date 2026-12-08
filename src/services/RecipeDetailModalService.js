@@ -19,6 +19,7 @@ import { saveRecipe } from './HouseholdRepository.js';
 let previewState = {
   recipe: null,
   instanceId: null,
+  dayKey: null,
   currentTab: 'original',
   servingMode: 'both',
   mealType: 'all',
@@ -198,8 +199,22 @@ export function renderRecipePreview() {
 
   const state = (typeof window !== 'undefined' ? getState() : {}) || {};
   const activeProfile = previewState.servingMode === 'both' ? 'everyone' : previewState.servingMode;
-  const planOverrides = previewState.instanceId && state.currentPlan
-    ? extractSlotProductOverrides(state.currentPlan, [previewState.instanceId])
+  const hasSlotContext = Boolean(previewState.instanceId || previewState.dayKey);
+  const slotMealKey = (previewState.mealType && previewState.mealType !== 'all') ? previewState.mealType : (types[0] || 'dinner');
+  const slotCandidateIds = !hasSlotContext ? [] : (
+    activeProfile === 'elliott'
+      ? [previewState.instanceId, previewState.dayKey ? `${previewState.dayKey}_${slotMealKey}E` : null, previewState.dayKey ? `${previewState.dayKey}_${slotMealKey}_E` : null].filter(Boolean)
+      : (activeProfile === 'chloe'
+        ? [previewState.instanceId, previewState.dayKey ? `${previewState.dayKey}_${slotMealKey}C` : null, previewState.dayKey ? `${previewState.dayKey}_${slotMealKey}_C` : null].filter(Boolean)
+        : [
+            previewState.instanceId,
+            previewState.dayKey ? `${previewState.dayKey}_${slotMealKey}E` : null,
+            previewState.dayKey ? `${previewState.dayKey}_${slotMealKey}C` : null,
+            previewState.dayKey ? `${previewState.dayKey}_${slotMealKey}` : null
+          ].filter(Boolean))
+  );
+  const planOverrides = (hasSlotContext && state.currentPlan)
+    ? extractSlotProductOverrides(state.currentPlan, slotCandidateIds)
     : null;
 
   // 1. Calculate Universal Fit Score & Dynamic Macros first (picks best eligible mealType when 'all')
@@ -229,7 +244,7 @@ export function renderRecipePreview() {
         mealType,
         activeProfile,
         products: state.products,
-        ingredients: state.rootItems || state.ingredients || [],
+        ingredients: (Array.isArray(state.rootItems) && state.rootItems.length > 0) ? state.rootItems : (state.ingredients || []),
         preferences: state.preferences || state.userPrefs || state.settings || {},
         ...(planOverrides ? { productOverrides: planOverrides } : {})
       })
@@ -356,7 +371,7 @@ export function renderRecipePreview() {
   }
 }
 
-export function openRecipePreview(recipeId, instanceOrTab = 'original', variantArg = null, targetPerson = null, mealTypeOverride = null, targetServesOverride = null) {
+export function openRecipePreview(recipeId, instanceOrTab = 'original', variantArg = null, targetPerson = null, mealTypeOverride = null, targetServesOverride = null, dayKeyOverride = null) {
   const state = (typeof window !== 'undefined' ? getState() : {}) || {};
   const recipes = Array.isArray(state.recipes) ? state.recipes : [];
   const found = recipes.find(rec => String(rec.id) === String(recipeId));
@@ -372,6 +387,7 @@ export function openRecipePreview(recipeId, instanceOrTab = 'original', variantA
 
   previewState.recipe = found;
   previewState.instanceId = resolvedInstanceId;
+  previewState.dayKey = dayKeyOverride || null;
   previewState.currentTab = resolvedVariant;
   previewState.servingMode = resolvedServingMode;
   previewState.mealType = mealTypeOverride || 'all';
@@ -388,8 +404,8 @@ export function openRecipePreview(recipeId, instanceOrTab = 'original', variantA
   renderRecipePreview();
 }
 
-export function openRecipeModal(recipeId, instanceId, variant, targetPerson, mealTypeOverride, targetServesOverride) {
-  return openRecipePreview(recipeId, instanceId, variant || 'original', targetPerson, mealTypeOverride, targetServesOverride);
+export function openRecipeModal(recipeId, instanceId, variant, targetPerson, mealTypeOverride, targetServesOverride, dayKeyOverride = null) {
+  return openRecipePreview(recipeId, instanceId, variant || 'original', targetPerson, mealTypeOverride, targetServesOverride, dayKeyOverride);
 }
 export const viewRecipe = openRecipePreview;
 

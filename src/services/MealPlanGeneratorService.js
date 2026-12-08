@@ -98,28 +98,37 @@ export function getPlanSlotInfo(slotData) {
 export const resolvePlannedSlotRecipe = getPlanSlotInfo;
 
 /**
- * Extracts scoped product overrides (substitutions > productSelections) for a planned slot.
+ * Extracts manual swap overrides (plan.substitutions: event-scoped > global) for a planned slot.
+ * Automatic product picks are always computed live by solveOptimalRecipeProducts so Pantry/Recipe fixes
+ * propagate immediately across Today, Planner, Recipe Detail, and Shopping List.
  */
 export function extractSlotProductOverrides(plan, eventIds = []) {
   if (!plan || typeof plan !== 'object') return null;
-  const selections = plan.productSelections || {};
   const substitutions = plan.substitutions || {};
   const overrides = {};
   let hasAny = false;
 
   const expandedPrefixes = new Set(eventIds.filter(Boolean).map(String));
-  // Expand any instanceId to its matching `${dayKey}_${slotKey}` and `prepGroupId` keys
+  // Expand any exact instanceId to its matching `${dayKey}_${slotKey}` and `prepGroupId` keys
+  // (never expand bare slotKey like 'dinnerE' across all 7 days).
   if (plan.slots && typeof plan.slots === 'object' && expandedPrefixes.size > 0) {
     const prepGroups = Array.isArray(plan.mealPrepGroups) ? plan.mealPrepGroups : [];
     Object.entries(plan.slots).forEach(([dayKey, daySlots]) => {
       if (!daySlots || typeof daySlots !== 'object') return;
       const dayNum = parseInt(String(dayKey).replace(/\D/g, ''), 10);
-      Object.entries(daySlots).forEach(([sk, sv]) => {
+      const inspectSlotEntry = (sk, sv) => {
         if (!sv || typeof sv !== 'object') return;
+        if (sv.isSplit && (sv.elliott || sv.chloe)) {
+          if (sv.elliott) inspectSlotEntry(`${sk}_E`, sv.elliott);
+          if (sv.chloe) inspectSlotEntry(`${sk}_C`, sv.chloe);
+          return;
+        }
+        const slotEventId = `${dayKey}_${sk}`;
         const matchesInst = sv.instanceId && expandedPrefixes.has(String(sv.instanceId));
-        const matchesBareSlot = expandedPrefixes.has(String(sk));
-        if (matchesInst || matchesBareSlot) {
-          expandedPrefixes.add(`${dayKey}_${sk}`);
+        const matchesSlotEvent = expandedPrefixes.has(slotEventId);
+        if (matchesInst || matchesSlotEvent) {
+          expandedPrefixes.add(slotEventId);
+          if (sv.instanceId) expandedPrefixes.add(String(sv.instanceId));
           const recId = String(sv.recipeId || sv.id || '').split('::')[0];
           const meal = getMealTypeFromSlotKey(sk);
           const matchedPrep = prepGroups.find(g =>
@@ -131,41 +140,45 @@ export function extractSlotProductOverrides(plan, eventIds = []) {
             expandedPrefixes.add(matchedPrep.id || matchedPrep.prepGroupId || matchedPrep.key || `prep_${matchedPrep.recipeId}`);
           }
         }
-      });
+      };
+      Object.entries(daySlots).forEach(([sk, sv]) => inspectSlotEntry(sk, sv));
     });
   }
 
-  const collectFrom = (dict, prefixes) => {
-    for (const prefix of prefixes) {
-      const p = `${prefix}:`;
-      for (const [k, v] of Object.entries(dict)) {
-        if (!v) continue;
-        if (k.startsWith(p)) {
-          const lineKey = k.slice(p.length);
-          overrides[lineKey] = typeof v === 'object' ? (v.productId || v.id) : v;
-          hasAny = true;
-        }
-      }
-    }
-  };
-
-  const validPrefixes = Array.from(expandedPrefixes);
-  if (validPrefixes.length > 0) {
-    collectFrom(selections, validPrefixes);
-    collectFrom(substitutions, validPrefixes);
+  // 1. Unscoped global manual swaps (keys without ':')
+  for (const [k, v] of Object.entries(substitutions)) {
+    if (!v || k.includes(':')) continue;
+    overrides[k] = typeof v === 'object' ? (v.productId || v.id) : v;
+    hasAny = true;
   }
+
+  // 2. Event-scoped manual swaps (override global)
+  const validPrefixes = Array.from(expandedPrefixes);
+  for (const prefix of validPrefixes) {
+    const p = `${prefix}:`;
+    for (const [k, v] of Object.entries(substitutions)) {
+      if (!v || !k.startsWith(p)) continue;
+      const lineKey = k.slice(p.length);
+      overrides[lineKey] = typeof v === 'object' ? (v.productId || v.id) : v;
+      hasAny = true;
+    }
+  }
+
   return hasAny ? overrides : null;
 }
 
 /**
- * Resolves nutrition for a planned slot, honoring plan.substitutions > plan.productSelections > live solver.
+ * Resolves nutrition for a planned slot, honoring manual plan.substitutions > live solver.
  */
-export function getPlannedSlotNutrition(activeRecipe, slotKey = 'dinnerE', instanceId = null, plan = null) {
+export function getPlannedSlotNutrition(activeRecipe, slotKey = 'dinnerE', instanceId = null, plan = null, dayKey = null) {
   if (!activeRecipe) return { cal: 0, prot: 0 };
   const mealType = getMealTypeFromSlotKey(slotKey) || 'dinner';
   const person = slotKey.endsWith('E') ? 'elliott' : (slotKey.endsWith('C') ? 'chloe' : 'everyone');
   const activePlan = plan || (typeof getState === 'function' ? (getState()?.currentPlan || null) : null);
-  const candidateIds = [instanceId, slotKey].filter(Boolean);
+  const candidateIds = [
+    instanceId,
+    dayKey && slotKey ? `${dayKey}_${slotKey}` : null
+  ].filter(Boolean);
   const productOverrides = extractSlotProductOverrides(activePlan, candidateIds);
 
   const res = calculateMealFitScore(activeRecipe, mealType, {
@@ -238,7 +251,12 @@ export function generateMealPlan(options = {}) {
   const days = Number(options.days || state.currentPlannerDays || loadedPlan.days || 10) || 10;
   const startDateStr = options.startDate || state.currentPlannerStartDate || loadedPlan.dayDates?.[1]
     || loadedPlan.startDate || new Date().toISOString().split('T')[0];
-  const cadence = options.cadence || state.prefs?.mealRepeatCadence || { breakfast: 1, lunch: 2, dinner: 2 };
+  const rawCadence = options.cadence || state.prefs?.mealRepeatCadence || {};
+  const cadence = {
+    breakfast: Number(rawCadence.breakfast) || 1,
+    lunch: Number(rawCadence.lunch) || 2,
+    dinner: Number(rawCadence.dinner) || 2
+  };
   const minFitScore = Number(options.minFitScore !== undefined ? options.minFitScore : (state.prefs?.minFitScore || 0));
   const maxFitScore = Number(options.maxFitScore !== undefined ? options.maxFitScore : (state.prefs?.maxFitScore || 100));
   const skeletonGrid = options.skeletonGrid || state.skeletonGrid || {};
@@ -284,14 +302,21 @@ export function generateMealPlan(options = {}) {
   );
 
   const getFilteredRecipes = (type) => {
-    const matching = allRecipes.filter(r => {
+    const scoredByBaseId = new Map();
+    for (const r of allRecipes) {
       const types = (r.types || [r.type || 'dinner']).map(t => String(t).toLowerCase());
-      if (!types.includes(type)) return false;
+      if (!types.includes(type)) continue;
       const scoreObj = calculateMealFitScore(r, type, { activeProfile: 'everyone', variant: r._variant || 'original', portionScaled: true });
       const score = Number(scoreObj?.score || 0);
-      if (score < minFitScore || score > maxFitScore) return false;
-      return true;
-    });
+      if (score < minFitScore || score > maxFitScore) continue;
+      // Keep only the highest-scoring in-scope variant per base recipe so original & enhanced never repeat back-to-back
+      const baseId = String(r.originalId || r.id).split('::')[0];
+      const existing = scoredByBaseId.get(baseId);
+      if (!existing || score > existing.score) {
+        scoredByBaseId.set(baseId, { recipe: r, score });
+      }
+    }
+    const matching = Array.from(scoredByBaseId.values()).map(entry => entry.recipe);
 
     if (recentUsageMap && recentUsageMap.size > 0 && matching.length > 0) {
       const freshCandidates = matching.filter(r => !recentUsageMap.has(r.id) && !recentUsageMap.has(r.originalId));

@@ -23,6 +23,8 @@ const {
   evaluateSwapFitScoreForTarget,
   executeSwapInState
 } = await import('../src/components/ProductSwapModal.js');
+const { extractSlotProductOverrides } = await import('../src/services/MealPlanGeneratorService.js');
+const { buildCatalogIndex, buildLineCandidates } = await import('../src/services/RecipeProductSolver.js');
 const { store } = await import('../src/store/store.js');
 
 const ingredients = [
@@ -101,8 +103,8 @@ const recipes = [
     serves: 2,
     types: ['dinner'],
     ingredients: [
-      // Category-only line whose name is "Harissa Paste" — must NOT resolve to Passata!
-      { name: 'Harissa Paste', qty: 40, unit: 'g', categoryId: 'Tinned & Jarred' },
+      // Root-bound Harissa Paste
+      { name: 'Harissa Paste', qty: 40, unit: 'g', ingredientId: 'ing_harissa', subtypeId: 'sub_harissa' },
       // Productless sub-type "Mushroom Ketchup" — must NOT merge into Tomato Ketchup!
       { name: 'Mushroom Ketchup', qty: 15, unit: 'ml', ingredientId: 'ing_ketchup', subtypeId: 'sub_mush_ketchup' },
       // Onion in grams
@@ -235,6 +237,90 @@ const plan = {
     'Applying swap must override pre-frozen event-scoped productSelections and stick on re-aggregation'
   );
   console.log('✓ Bug 1 passed: Swap modal resolves live item, computes Fit Score delta, and persists override over pre-frozen selections');
+}
+
+// Unified Resolution Guarantees:
+// 5. Hierarchy-true category index: stale prod.category must never bleed into another category; category sweep uses hierarchy
+{
+  const hierIngs = [
+    { id: 'ing_black_beans', name: 'Black Beans', category: 'Tinned & Jarred', subtypes: [{ id: 'sub_bb', name: 'Black Beans' }] },
+    { id: 'ing_sesame', name: 'Sesame Seeds', category: 'Nuts & Seeds', aliases: ['toasted sesame'], subtypes: [{ id: 'sub_ses', name: 'White Sesame Seeds' }] }
+  ];
+  const hierProds = [
+    // Stale prod.category says 'Nuts & Seeds', but parent Root Item is in 'Tinned & Jarred'!
+    { id: 'prod_bb', name: 'Tesco Black Beans', ingredientId: 'ing_black_beans', subtypeId: 'sub_bb', category: 'Nuts & Seeds', cal: 100, prot: 7 },
+    { id: 'prod_ses', name: 'Tesco Sesame Seeds', ingredientId: 'ing_sesame', subtypeId: 'sub_ses', category: 'Nuts & Seeds', cal: 573, prot: 18 }
+  ];
+  const idx = buildCatalogIndex(hierProds, hierIngs);
+  const nutsPool = idx.productsByCategoryLower.get('nuts & seeds') || [];
+  assert.deepEqual(nutsPool.map(p => p.id), ['prod_ses'], 'Hierarchy category index must exclude Black Beans (whose Root Item is in Tinned & Jarred) from Nuts & Seeds');
+
+  // Category-mapped line sweeps all Root Items & Sub-Types linked to Nuts & Seeds through the hierarchy
+  const catCand = buildLineCandidates({ name: 'Mixed Seeds', categoryId: 'Nuts & Seeds', qty: 20, unit: 'g' }, 'cat:nuts & seeds', idx);
+  assert.deepEqual(catCand.pool.map(p => p.id), ['prod_ses']);
+
+  // Alias & sub-type name parity in RecipeProductSolver
+  const aliasCand = buildLineCandidates({ name: 'Toasted Sesame', qty: 20, unit: 'g' }, 'toasted sesame', idx);
+  assert.equal(aliasCand.baseline?.id, 'prod_ses', 'Solver must resolve cleaned root-item aliases');
+  const subNameCand = buildLineCandidates({ name: 'White Sesame Seeds', qty: 20, unit: 'g' }, 'white sesame seeds', idx);
+  assert.equal(subNameCand.baseline?.id, 'prod_ses', 'Solver must resolve sub-type names');
+
+  // Productless Root Item with a category field must NEVER fall through into Category sweep (e.g. Chipotle Paste -> Miso Sachets, Coriander -> Cauliflower)
+  const prodlessIngs = [
+    ...hierIngs,
+    { id: 'ing_chipotle', name: 'Chipotle Paste', category: 'Sauces & Pastes', subtypes: [] },
+    { id: 'ing_miso', name: 'Miso', category: 'Sauces & Pastes', subtypes: [{ id: 'sub_miso', name: 'Miso Sachets' }] },
+    { id: 'ing_coriander', name: 'Coriander', category: 'Produce', subtypes: [] },
+    { id: 'ing_cauli', name: 'Cauliflower', category: 'Produce', subtypes: [{ id: 'sub_cauli', name: 'Cauliflower' }] }
+  ];
+  const prodlessProds = [
+    ...hierProds,
+    { id: 'prod_miso', name: 'Miso Sachets', ingredientId: 'ing_miso', subtypeId: 'sub_miso', category: 'Sauces & Pastes', cal: 60, prot: 5 },
+    { id: 'prod_cauli', name: 'Extra Large Cauliflower', ingredientId: 'ing_cauli', subtypeId: 'sub_cauli', category: 'Produce', cal: 25, prot: 2 }
+  ];
+  const idxProdless = buildCatalogIndex(prodlessProds, prodlessIngs);
+  const chipotleCand = buildLineCandidates(
+    { name: 'Chipotle Paste', ingredientId: 'ing_chipotle', category: 'Sauces & Pastes', qty: 20, unit: 'g' },
+    'ing_chipotle',
+    idxProdless
+  );
+  assert.equal(chipotleCand.baseline, null, 'Productless Root Item Chipotle Paste must NOT fall through to Miso Sachets');
+  const corianderCand = buildLineCandidates(
+    { name: 'Coriander', ingredientId: 'ing_coriander', category: 'Produce', qty: 10, unit: 'g' },
+    'ing_coriander',
+    idxProdless
+  );
+  assert.equal(corianderCand.baseline, null, 'Productless Root Item Coriander must NOT fall through to Extra Large Cauliflower');
+  console.log('✓ Unified hierarchy category index, alias parity & productless Root Item isolation passed');
+}
+
+// 6. Live automatic picks + manual substitutions only (no stale productSelections, no 7-day bare-slot bleed, global swaps honored)
+{
+  const multiDayPlan = {
+    slots: {
+      day1: { dinnerE: { recipeId: 'rec_chicken_bowl', instanceId: 'inst_d1' } },
+      day2: { dinnerE: { recipeId: 'rec_chicken_bowl', instanceId: 'inst_d2' } }
+    },
+    // Stale auto-frozen productSelections should NOT override live solver
+    productSelections: {
+      'day1_dinnerE:ing_chicken': 'prod_chicken_thigh',
+      'day2_dinnerE:ing_chicken': 'prod_chicken_thigh'
+    },
+    substitutions: {
+      ing_onion: { productId: 'prod_onion' },
+      'day2_dinnerE:ing_chicken': { productId: 'prod_chicken_thigh' }
+    }
+  };
+  const d1Overrides = extractSlotProductOverrides(multiDayPlan, ['day1_dinnerE']);
+  assert.equal(d1Overrides.ing_onion, 'prod_onion', 'extractSlotProductOverrides must honor global manual substitutions');
+  assert.equal(d1Overrides.ing_chicken, undefined, 'Day 1 must not inherit Day 2 substitution or stale productSelections');
+
+  const d2Overrides = extractSlotProductOverrides(multiDayPlan, ['day2_dinnerE']);
+  assert.equal(d2Overrides.ing_chicken, 'prod_chicken_thigh', 'Day 2 must honor its own scoped manual substitution');
+
+  const bareOverrides = extractSlotProductOverrides(multiDayPlan, ['dinnerE']);
+  assert.equal(bareOverrides.ing_chicken, undefined, 'Bare slotKey must never bleed across days');
+  console.log('✓ Live picks + manual substitutions isolation (no stale freeze, no 7-day bleed) passed');
 }
 
 console.log('\nALL SHOPPING SWAP, ATTRIBUTION, MIXED-UNIT & SOLVER TESTS PASSED');
