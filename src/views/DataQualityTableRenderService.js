@@ -8,7 +8,6 @@ import {
   runAudit,
   scanServingsAndMealTypeMismatches,
   formatMealTypeLabel,
-  performGlobalProductRelink,
   verifyZeroCalorieIngredient
 } from '../services/DataQualityScanner.js';
 import { saveRootItem as saveIngredient } from '../services/PantryTaxonomyService.js';
@@ -19,8 +18,8 @@ import { openSubtypeOrphanResolverModal } from '../components/data-quality/Subty
 import { openMealPlanSyncWarningModal } from '../components/data-quality/MealPlanSyncWarningModal.js';
 import { openMergeIngredientsModal } from '../components/data-quality/MergeIngredientsModal.js';
 import { openRecipeAuditModal } from '../components/recipe/RecipeAuditModal.js';
-import { openUnlinkedSweeperModal, scanUnlinkedRecipeIngredients } from '../components/data-quality/UnlinkedSweeperUI.js';
 import { openCategoryPromotionModal } from '../components/data-quality/CategoryPromotionModalUI.js';
+import { scanRecipeTaxonomyElevations } from '../services/RecipeTaxonomyElevationService.js';
 import { findDuplicateCategoryClusters } from '../components/pantry/CategoryMergeModalUI.js';
 import { findDuplicateRecipeClusters } from '../services/RecipeFirestoreRepository.js';
 import { openRecipeDeduplicationModal } from './RecipeVaultView.js';
@@ -106,10 +105,6 @@ function initDataQualityEvents(container) {
       }
       return;
     }
-    if (action === 'open-sweeper') {
-      openUnlinkedSweeperModal();
-      return;
-    }
     if (action === 'open-taxonomy-elevation') {
       openCategoryPromotionModal();
       return;
@@ -124,13 +119,6 @@ function initDataQualityEvents(container) {
     }
     if (action === 'open-category-merge') {
       import('../components/pantry/CategoryMergeModalUI.js').then(m => m.openCategoryMergeModal());
-      return;
-    }
-    if (action === 'relink-catalog') {
-      const state = getState();
-      const { modifiedCount } = await performGlobalProductRelink(state.ingredients || [], state.products || []);
-      window.showPlatePlanToast?.(`Catalog auto-relink complete (${modifiedCount} updated).`, 'success');
-      renderDataQualityView();
       return;
     }
     if (action === 'refresh-audit') {
@@ -156,7 +144,7 @@ function initDataQualityEvents(container) {
     if (action === 'edit-recipe') {
       const recipeId = btn.dataset.recipeId;
       if (typeof window.openRecipeWizard === 'function') {
-        window.openRecipeWizard(recipeId);
+        window.openRecipeWizard('review', recipeId);
       } else if (typeof window.editRecipeInWizard === 'function') {
         window.editRecipeInWizard(recipeId);
       } else {
@@ -252,11 +240,13 @@ export function renderDataQualityView() {
   const advisories = audit.macroDrift.length;
   const healthScore = Math.max(0, Math.min(100, Math.round(100 - (blockers * 4 + gaps * 1 + advisories * 0.3))));
   const isHealthy = totalIssues === 0;
-  let unlinkedRecipeCount = 0;
+
+  let elevationCount = 0;
   try {
-    unlinkedRecipeCount = scanUnlinkedRecipeIngredients().length;
+    const elevScan = scanRecipeTaxonomyElevations(state.recipes || [], state.ingredients || [], state.products || []);
+    elevationCount = (elevScan?.summary?.rootElevationsCount || 0) + (elevScan?.summary?.categoryCandidatesCount || 0);
   } catch (e) {
-    unlinkedRecipeCount = 0;
+    elevationCount = 0;
   }
 
   let recipeAuditCount = 0;
@@ -311,7 +301,6 @@ export function renderDataQualityView() {
           
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn sm ghost" data-action-dq="refresh-audit" style="font-weight:600;">🔄 Refresh Audit</button>
-            <button type="button" class="btn sm secondary" data-action-dq="relink-catalog" style="font-weight:600;">⚡ Auto-Relink Catalog</button>
           </div>
         </div>
 
@@ -329,9 +318,6 @@ export function renderDataQualityView() {
           <button type="button" class="btn sm" data-action-dq="open-orphan-resolver" style="font-weight:600; background:#f59e0b; color:#fff; ${audit.orphans.length === 0 ? 'opacity:0.55; cursor:default;' : ''}">
             🔗 Resolve Orphans (${audit.orphans.length}${audit.orphans.length === 0 ? ' ✓' : ''})
           </button>
-          <button type="button" class="btn sm" data-action-dq="open-sweeper" style="font-weight:600; background:#059669; color:#fff; ${unlinkedRecipeCount === 0 ? 'opacity:0.55; cursor:default;' : ''}">
-            🧹 Unlinked Sweeper (${unlinkedRecipeCount}${unlinkedRecipeCount === 0 ? ' ✓' : ''})
-          </button>
           <button type="button" class="btn sm" data-action-dq="open-category-merge" style="font-weight:600; background:#0284c7; color:#fff; ${categoryClusterCount === 0 ? 'opacity:0.55; cursor:default;' : ''}">
             📂 Category Deduplication (${categoryClusterCount}${categoryClusterCount === 0 ? ' ✓' : ''})
           </button>
@@ -341,9 +327,11 @@ export function renderDataQualityView() {
           <button type="button" class="btn sm" data-action-dq="open-recipe-audit" style="font-weight:600; background:var(--primary,#4f46e5); color:#fff; ${recipeAuditCount === 0 ? 'opacity:0.55; cursor:default;' : ''}">
             📖 Recipe Mapping Audit (${recipeAuditCount}${recipeAuditCount === 0 ? ' ✓' : ''})
           </button>
-          <button type="button" class="btn sm" data-action-dq="open-taxonomy-elevation" style="font-weight:600; background:#0d9488; color:#fff;">
-            📈 Taxonomy Elevation
-          </button>
+          ${elevationCount > 0 ? `
+            <button type="button" class="btn sm" data-action-dq="open-taxonomy-elevation" style="font-weight:600; background:#0d9488; color:#fff;">
+              📈 Taxonomy Elevation (${elevationCount})
+            </button>
+          ` : ''}
         </div>
       </div>
 
@@ -503,11 +491,12 @@ export function renderDataQualityView() {
           </div>
         `)}
 
+        ${elevationCount > 0 ? `
         <!-- 7. RETROSPECTIVE TAXONOMY ELEVATION CARD -->
         <div class="card" style="background:var(--surface,#fff); border-radius:14px; padding:18px; border:1px solid var(--border,#e7e5e4); margin-bottom:16px;">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; border-bottom:1px solid var(--border,#e7e5e4); padding-bottom:10px; flex-wrap:wrap; gap:8px;">
             <h3 style="margin:0; font-size:14.5px; font-weight:750; color:var(--text,#1c1917); display:flex; align-items:center; gap:8px;">
-              <span>📈</span> Retrospective Taxonomy Elevation
+              <span>📈</span> Retrospective Taxonomy Elevation (${elevationCount})
             </h3>
             <div style="display:flex; align-items:center; gap:8px;">
               <button type="button" class="btn sm primary dq-action-btn" data-action-dq="open-taxonomy-elevation" style="background:#0d9488; color:#fff; font-weight:700;">
@@ -519,6 +508,7 @@ export function renderDataQualityView() {
             Elevate recipe ingredients mapped to default/standard sub-types back up to Root Items or Categories for dynamic product flexibility.
           </div>
         </div>
+        ` : ''}
 
       </div>
     </div>

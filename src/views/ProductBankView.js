@@ -16,6 +16,7 @@ import { tokenizeSearchQuery, matchesSearchQuery } from '../utils/searchUtils.js
 import { parseTescoProduct, cleanProductName, toTitleCase } from '../services/TescoImportService.js';
 import { createTaxonomySearchInput } from '../components/pantry/RecipeSearchDropdownHelper.js';
 
+import { resolveEffectiveProductCategory } from '../services/PantryHierarchyService.js';
 import { 
   renderProductBankBase, 
   renderEmptyProductBank, 
@@ -643,10 +644,15 @@ export function renderProductBank() {
   let searchInput = document.getElementById('product-bank-search');
   const query = (searchInput?.value || '').trim().toLowerCase();
 
+  const ingredientsById = new Map();
+  for (const ing of ingredients) {
+    if (ing && ing.id != null) ingredientsById.set(String(ing.id), ing);
+  }
+
   let products = allProducts;
   const searchTokens = tokenizeSearchQuery(query);
   if (searchTokens.length > 0) {
-    products = allProducts.filter(p => matchesSearchQuery(searchTokens, [p.name, p.brand, p.category || p.cat]));
+    products = allProducts.filter(p => matchesSearchQuery(searchTokens, [p.name, p.brand, resolveEffectiveProductCategory(p, ingredientsById)]));
   }
 
   let cardsWrap = document.getElementById('product-bank-cards-wrap');
@@ -672,14 +678,9 @@ export function renderProductBank() {
     return;
   }
 
-  const ingredientsById = new Map();
-  for (const ing of ingredients) {
-    if (ing && ing.id != null) ingredientsById.set(String(ing.id), ing);
-  }
-
   const groups = {};
   products.forEach(p => {
-    const cat = p.category || p.cat || 'General';
+    const cat = resolveEffectiveProductCategory(p, ingredientsById);
     if (!groups[cat]) groups[cat] = [];
     groups[cat].push(p);
   });

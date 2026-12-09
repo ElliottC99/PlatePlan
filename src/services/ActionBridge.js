@@ -558,31 +558,6 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
-  if (normalizedAction === 'close-resolve-unlinked-modal') {
-    window.closeResolveUnlinkedModal?.();
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-tesco-import') {
-    window.submitResolveTescoImport?.();
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-new-product') {
-    window.submitResolveNewProduct?.();
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-remap-target') {
-    window.submitResolveRemapTarget?.(ds.ingredientId || '', ds.subtypeId || '');
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-link-existing') {
-    window.submitResolveLinkExisting?.(ds.productId || '');
-    return true;
-  }
-
   return false;
 }
 

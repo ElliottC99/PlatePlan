@@ -12,11 +12,10 @@ import { bumpSolverCatalogEpoch, bumpSolverPrefsEpoch } from '../../services/Rec
 export function setIngredients(newIngredients) {
   setPantryIngredients(newIngredients);
   state.ingredients = Array.isArray(newIngredients) ? newIngredients : [];
-  state.rootItems = state.ingredients;
   bumpSolverCatalogEpoch();
   saveStateCache(state);
   dispatchStateEvent('plateplan:state:ingredients', state.ingredients);
-  dispatchStateEvent('plateplan:state:root-items', state.rootItems);
+  dispatchStateEvent('plateplan:state:root-items', state.ingredients);
 }
 
 export function setRootItems(newRootItems) {

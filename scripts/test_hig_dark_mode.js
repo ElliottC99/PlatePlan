@@ -216,7 +216,6 @@ const targetModules = [
   'src/components/data-quality/MealPlanSyncWarningModal.js',
   'src/components/data-quality/SubtypeOrphanResolverModal.js',
   'src/components/data-quality/MergeIngredientsModal.js',
-  'src/components/data-quality/ResolveUnlinkedModalRenderService.js',
   'src/components/data-quality/MacroDriftPreviewModal.js',
   'src/components/pantry/ReallocateProductModalRenderService.js',
   'src/components/pantry/RecipeSearchDropdownHelper.js',

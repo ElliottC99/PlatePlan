@@ -6,7 +6,8 @@ import store from "../store/store.js";
  * Delegates maintenance routines to CacheMaintenanceService.js.
  */
 
-import { getRecipes, getProducts, getPreferences, getCurrentPlan, subscribeRecipes, subscribeIngredients, subscribeProducts, subscribePreferences, subscribeCurrentPlan, getCategories, saveCategories, cleanLegacyMacros } from './HouseholdRepository.js';
+import { getRecipes, getProducts, getPreferences, getCurrentPlan, subscribeRecipes, subscribeIngredients, subscribeProducts, subscribePreferences, subscribeCurrentPlan, getCategories, saveCategories } from './HouseholdRepository.js';
+import { normalizeRecipeRecord } from './RecipeFirestoreRepository.js';
 import { getRootItems, saveRootItem } from './PantryTaxonomyService.js';
 import { saveProduct } from './ProductRepository.js';
 import { getCurrentActivePlan as getActivePlanFromSubcollection } from '../repositories/PlanRepository.js';
@@ -250,7 +251,7 @@ export async function hydrateHouseholdData(options = {}) {
       }
 
       if (Array.isArray(recipes) && recipes.length > 0) {
-        setRecipes(recipes.map(cleanLegacyMacros));
+        setRecipes(recipes.map(normalizeRecipeRecord));
       } else if (!currentStoreState.recipes || currentStoreState.recipes.length === 0) {
         setRecipes([]);
       }
@@ -284,7 +285,6 @@ export async function hydrateHouseholdData(options = {}) {
           getState().isCloudHydrated = true;
         }
         getState().ingredients = ingredients;
-        getState().rootItems = ingredients;
         getState().products = products;
         getState().categories = mergedCategories;
         if (plan && typeof plan === 'object') {
@@ -297,7 +297,7 @@ export async function hydrateHouseholdData(options = {}) {
         }
 
         window.dispatchEvent(new CustomEvent('plateplan:state:ingredients', { detail: getState().ingredients }));
-        window.dispatchEvent(new CustomEvent('plateplan:state:root-items', { detail: getState().rootItems }));
+        window.dispatchEvent(new CustomEvent('plateplan:state:root-items', { detail: getState().ingredients }));
         window.dispatchEvent(new CustomEvent('plateplan:state:products', { detail: products }));
 
         getState().userPrefs = {
@@ -393,8 +393,9 @@ export function setupRealtimeSubscriptions() {
       }));
 
       unsubs.push(subscribeRecipes((recipes) => {
-        setRecipes((recipes || []).map(cleanLegacyMacros));
-        if (getState()) getState().recipes = recipes;
+        const normalized = (recipes || []).map(normalizeRecipeRecord);
+        setRecipes(normalized);
+        if (getState()) getState().recipes = normalized;
       }));
 
       unsubs.push(subscribeIngredients((ingredients) => {

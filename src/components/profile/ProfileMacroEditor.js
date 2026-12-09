@@ -19,8 +19,8 @@ function escapeHtml(value) {
  */
 export function calculateDefaultMealSplit(dailyCal, dailyProt, profile = 'elliott') {
   const isElliott = profile === 'elliott';
-  const cal = Number(dailyCal) || (isElliott ? 2200 : 1800);
-  const prot = Number(dailyProt) || (isElliott ? 140 : 110);
+  const cal = Number(dailyCal) || 0;
+  const prot = Number(dailyProt) || 0;
 
   return {
     breakfast: {
@@ -75,14 +75,14 @@ export function renderMemberMacroCard(memberKey, name, badgeLabel, colorTheme, d
   const badgeBg = colorTheme === 'pink' ? '#fce7f3' : '#dbeafe';
   const badgeText = colorTheme === 'pink' ? '#be185d' : '#1e40af';
 
-  const bfCal = meals.breakfast?.kcal ?? (isElliott ? 550 : 450);
-  const bfProt = meals.breakfast?.protein ?? (isElliott ? 35 : 25);
-  const luCal = meals.lunch?.kcal ?? (isElliott ? 650 : 500);
-  const luProt = meals.lunch?.protein ?? (isElliott ? 40 : 30);
-  const diCal = meals.dinner?.kcal ?? (isElliott ? 750 : 650);
-  const diProt = meals.dinner?.protein ?? (isElliott ? 45 : 40);
-  const snCal = meals.snacking?.kcal ?? (isElliott ? 250 : 200);
-  const snProt = meals.snacking?.protein ?? (isElliott ? 20 : 15);
+  const bfCal = meals.breakfast?.kcal ?? 0;
+  const bfProt = meals.breakfast?.protein ?? 0;
+  const luCal = meals.lunch?.kcal ?? 0;
+  const luProt = meals.lunch?.protein ?? 0;
+  const diCal = meals.dinner?.kcal ?? 0;
+  const diProt = meals.dinner?.protein ?? 0;
+  const snCal = meals.snacking?.kcal ?? 0;
+  const snProt = meals.snacking?.protein ?? 0;
 
   const deltas = calculateMacroDeltas(dailyCal, dailyProt, {
     breakfast: { kcal: bfCal, protein: bfProt },
@@ -155,10 +155,10 @@ export function renderMacroEditorSection(userPrefs = {}) {
   const cTargets = targets.chloe || {};
   const cMeals = cTargets.meals || {};
 
-  const elliottDailyCal = userPrefs.elliottCal || eTargets.dailyKcal || 2200;
-  const elliottDailyProt = userPrefs.elliottProt || eTargets.dailyProtein || 140;
-  const chloeDailyCal = userPrefs.chloeCal || cTargets.dailyKcal || 1800;
-  const chloeDailyProt = userPrefs.chloeProt || cTargets.dailyProtein || 110;
+  const elliottDailyCal = Number(userPrefs.profiles?.elliott?.dailyKcal ?? eTargets.dailyKcal ?? userPrefs.elliottCal ?? 0) || 0;
+  const elliottDailyProt = Number(userPrefs.profiles?.elliott?.dailyProtein ?? eTargets.dailyProtein ?? userPrefs.elliottProt ?? 0) || 0;
+  const chloeDailyCal = Number(userPrefs.profiles?.chloe?.dailyKcal ?? cTargets.dailyKcal ?? userPrefs.chloeCal ?? 0) || 0;
+  const chloeDailyProt = Number(userPrefs.profiles?.chloe?.dailyProtein ?? cTargets.dailyProtein ?? userPrefs.chloeProt ?? 0) || 0;
 
   const elliottCard = renderMemberMacroCard('elliott', 'Elliott', 'Member 1', 'blue', elliottDailyCal, elliottDailyProt, eMeals);
   const chloeCard = renderMemberMacroCard('chloe', 'Chloe', 'Member 2', 'pink', chloeDailyCal, chloeDailyProt, cMeals);

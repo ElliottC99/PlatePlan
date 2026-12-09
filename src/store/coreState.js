@@ -3,7 +3,6 @@ export const state = {
   recipes: [],
   draftRecipes: [],
   ingredients: [],
-  rootItems: [],
   products: [],
   categories: [],
   preferences: null,
@@ -58,20 +57,73 @@ export function updateState(patch) {
 }
 
 /**
+ * Reads saved custom household profile targets strictly from preferences (zero hardcoded fallbacks).
+ * When a profile has no saved dailyKcal / dailyProtein, `configured` is false so views prompt the user to set targets in Settings.
+ */
+export function resolveHouseholdProfileTargets(preferencesOverride = null) {
+  const hasOverride = preferencesOverride !== null && preferencesOverride !== undefined;
+  const curState = hasOverride ? null : (getState() || {});
+  const prefs = hasOverride
+    ? preferencesOverride
+    : (curState.preferences || curState.userPrefs || {});
+  const rawProfiles = hasOverride
+    ? (prefs.profiles || {})
+    : (prefs.profiles || curState.preferences?.profiles || curState.userPrefs?.profiles || {});
+  const nutTargets = hasOverride
+    ? (prefs.nutritionTargets || {})
+    : (prefs.nutritionTargets || curState.preferences?.nutritionTargets || curState.userPrefs?.nutritionTargets || {});
+
+  const buildProfile = (id, shortKey, legacyCalKey, legacyProtKey) => {
+    const raw = rawProfiles[id] || rawProfiles[shortKey] || {};
+    const nut = nutTargets[id] || {};
+    const dailyKcal = Number(raw.dailyKcal ?? nut.dailyKcal ?? nut.calories ?? prefs[legacyCalKey] ?? 0) || 0;
+    const dailyProtein = Number(raw.dailyProtein ?? nut.dailyProtein ?? nut.protein ?? prefs[legacyProtKey] ?? 0) || 0;
+    const configured = dailyKcal > 0 && dailyProtein > 0;
+    return {
+      ...nut,
+      ...raw,
+      name: raw.name || (id.charAt(0).toUpperCase() + id.slice(1)),
+      dailyKcal,
+      dailyProtein,
+      calories: dailyKcal,
+      protein: dailyProtein,
+      configured
+    };
+  };
+
+  const elliott = buildProfile('elliott', 'e', 'elliottCal', 'elliottProt');
+  const chloe = buildProfile('chloe', 'c', 'chloeCal', 'chloeProt');
+  return {
+    elliott,
+    chloe,
+    allConfigured: elliott.configured && chloe.configured
+  };
+}
+
+export function hasConfiguredProfileTargets(profileId = null, preferencesOverride = null) {
+  const resolved = resolveHouseholdProfileTargets(preferencesOverride);
+  if (!profileId || profileId === 'everyone' || profileId === 'both' || profileId === 'all') {
+    return resolved.allConfigured;
+  }
+  const key = String(profileId).toLowerCase();
+  if (key === 'elliott' || key === 'e') return resolved.elliott.configured;
+  if (key === 'chloe' || key === 'c') return resolved.chloe.configured;
+  return false;
+}
+
+/**
  * Calculates distinct per-meal calorie and protein targets for a profile.
  */
 export function getProfileMealTargets(profileId, mealType, customProfiles = null) {
-  const profiles = customProfiles ||
-    (typeof window !== 'undefined' && (
-      getState()?.preferences?.profiles ||
-      getState()?.userPrefs?.profiles
-    )) || {};
-
-  const profile = profiles[profileId] || null;
+  const resolvedHousehold = resolveHouseholdProfileTargets(customProfiles ? { profiles: customProfiles } : null);
+  const key = String(profileId || '').toLowerCase();
+  const profile = (customProfiles && customProfiles[profileId])
+    || (key === 'elliott' || key === 'e' ? resolvedHousehold.elliott : (key === 'chloe' || key === 'c' ? resolvedHousehold.chloe : null));
   const profileName = profile?.name || (typeof profileId === 'string' ? profileId.charAt(0).toUpperCase() + profileId.slice(1) : 'Profile');
 
   const dailyKcal = Number(profile?.dailyKcal || 0);
   const dailyProtein = Number(profile?.dailyProtein || 0);
+  const configured = dailyKcal > 0 && dailyProtein > 0;
 
   const normMeal = String(mealType || '').toLowerCase();
   const mealKey = normMeal === 'snacking' ? 'snack' : normMeal;
@@ -97,6 +149,7 @@ export function getProfileMealTargets(profileId, mealType, customProfiles = null
     proteinSplitPct: protSplitPct,
     dailyKcal,
     dailyProtein,
+    configured,
     profileName
   };
 }
