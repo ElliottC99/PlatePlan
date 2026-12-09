@@ -406,7 +406,15 @@ export function runAudit(state = {}) {
   });
 
 
-  // 6. Recipe Ingredients Lacking Pantry Taxonomy Linkage
+  // 6. Recipe Ingredients Lacking Pantry Linkage, Broken Links, or Store Products
+  const subtypeLookup = new Map();
+  ingredients.forEach(ing => {
+    if (!ing || !Array.isArray(ing.subtypes)) return;
+    ing.subtypes.forEach(sub => {
+      if (sub?.id) subtypeLookup.set(String(sub.id), { sub, root: ing });
+    });
+  });
+
   recipes.forEach(r => {
     const rawIngs = (r.ingredientSections && r.ingredientSections.length > 0)
       ? r.ingredientSections.flatMap(s => s.ingredients || [])
@@ -414,23 +422,67 @@ export function runAudit(state = {}) {
 
     rawIngs.forEach((item, idx) => {
       if (!item || item.excludeNutrition) return;
-      const isUnlinked = item.needsSubtypeMapping || (!item.subtypeId && !item.ingredientId && !item.categoryId);
+      const resolved = resolveDynamicProductForIngredient(item, { products, ingredients });
+      if (resolved) return;
+
+      const subId = item.subtypeId || item.subTypeId || null;
+      const ingId = item.ingredientId || item.groupId || null;
+      const catId = item.categoryId || item.category || item.cat || null;
+      const prodId = item.productId || item.bankId || null;
+      const ingName = item.name || item.raw || `Ingredient #${idx + 1}`;
+      const rTitle = r.name || r.title || 'Untitled Recipe';
+
+      const isUnlinked = Boolean(item.needsSubtypeMapping || (!subId && !ingId && !catId && !prodId));
       if (isUnlinked) {
-        const resolved = resolveDynamicProductForIngredient(item, { products, ingredients });
-        if (!resolved) {
-          const ingName = item.name || item.raw || `Ingredient #${idx + 1}`;
-          const rTitle = r.name || r.title || 'Untitled Recipe';
-          results.unmappedItems.push({
-            key: `unmapped:recipe:${r.id}:${item.id || idx}`,
-            recipeId: r.id,
-            recipeName: rTitle,
-            ingredientName: ingName,
-            ingredientIndex: idx,
-            message: `Recipe "${rTitle}" has unlinked ingredient "${ingName}" with no matching Pantry Category, Item, or Sub-Type.`,
-            severity: 'gap'
-          });
-        }
+        results.unmappedItems.push({
+          key: `unmapped:recipe:${r.id}:${item.id || idx}`,
+          recipeId: r.id,
+          recipeName: rTitle,
+          ingredientName: ingName,
+          ingredientIndex: idx,
+          reason: 'unlinked',
+          message: `Recipe "${rTitle}" has unlinked ingredient "${ingName}" with no matching Pantry Category, Item, or Sub-Type.`,
+          severity: 'gap'
+        });
+        return;
       }
+
+      const subEntry = subId ? subtypeLookup.get(String(subId)) : null;
+      const cleanIngId = ingId ? String(ingId).replace(/^grp_/, '') : null;
+      const rootEntry = cleanIngId ? (ingMap.get(cleanIngId) || ingMap.get(String(ingId))) : (subEntry?.root || null);
+
+      // Respect verified zero-calorie staples (e.g. Water, Salt) that intentionally have no store product
+      if (rootEntry && (rootEntry.isVerifiedZero || rootEntry.isVerifiedZeroCal)) return;
+
+      const isBrokenSub = Boolean(subId && !subEntry);
+      const isBrokenRoot = Boolean(ingId && !rootEntry);
+      if (isBrokenSub || isBrokenRoot) {
+        results.unmappedItems.push({
+          key: `unmapped:recipe:${r.id}:${item.id || idx}`,
+          recipeId: r.id,
+          recipeName: rTitle,
+          ingredientName: ingName,
+          ingredientIndex: idx,
+          reason: 'broken-link',
+          message: `Recipe "${rTitle}" ingredient "${ingName}" points to a missing Pantry Item or Sub-Type.`,
+          severity: 'gap'
+        });
+        return;
+      }
+
+      const linkedLabel = subEntry
+        ? `${subEntry.root?.name || 'Item'} / ${subEntry.sub.name}`
+        : (rootEntry ? rootEntry.name : (catId ? `Category "${catId}"` : ingName));
+      results.unmappedItems.push({
+        key: `unmapped:recipe:${r.id}:${item.id || idx}`,
+        recipeId: r.id,
+        recipeName: rTitle,
+        ingredientName: ingName,
+        ingredientIndex: idx,
+        reason: 'no-product',
+        message: `Recipe "${rTitle}" ingredient "${ingName}" is linked to ${linkedLabel}, which has no store products.`,
+        severity: 'gap'
+      });
     });
   });
 

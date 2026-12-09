@@ -343,4 +343,37 @@ console.log('\n--- Test 7: Category Mapping & Audit Issue Counting ---');
   console.log('✅ Test 7 Passed: Category-level ingredient links recognized and audit count matches.');
 }
 
+// --- Test 8: Productless Root Items, Productless Sub-Types, and Broken Links in Active Recipes ---
+console.log('\n--- Test 8: Productless & Broken Recipe Ingredient Links ---');
+{
+  const audit = runAudit({
+    ingredients: [
+      { id: 'ing_chipotle', name: 'Chipotle Paste', category: 'Sauces & Pastes', subtypes: [] },
+      { id: 'ing_ketchup', name: 'Ketchup', category: 'Condiments', subtypes: [{ id: 'sub_mush', name: 'Mushroom Ketchup' }] },
+      { id: 'ing_water', name: 'Water', category: 'Pantry', isVerifiedZero: true, subtypes: [] }
+    ],
+    products: [],
+    recipes: [
+      {
+        id: 'rec_bowl',
+        name: 'Chipotle Burrito Bowl',
+        ingredients: [
+          { name: 'Chipotle Paste', ingredientId: 'ing_chipotle' },
+          { name: 'Mushroom Ketchup', ingredientId: 'ing_ketchup', subtypeId: 'sub_mush' },
+          { name: 'Mystery Spice', ingredientId: 'ing_deleted_999' },
+          { name: 'Water', ingredientId: 'ing_water' }
+        ]
+      }
+    ]
+  });
+
+  const reasons = audit.unmappedItems.map(i => [i.ingredientName, i.reason]);
+  assert.deepStrictEqual(reasons, [
+    ['Chipotle Paste', 'no-product'],
+    ['Mushroom Ketchup', 'no-product'],
+    ['Mystery Spice', 'broken-link']
+  ], 'Expected productless Root Item, productless Sub-Type, and broken link to be flagged while verified-zero Water is skipped');
+  console.log('✅ Test 8 Passed: Productless Root Items, productless Sub-Types, and broken links are flagged in Data Quality.');
+}
+
 console.log('\n=== ALL DATA QUALITY TESTS PASSED SUCCESSFULLY! ===');
