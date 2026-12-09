@@ -51,20 +51,6 @@ export async function runDeferredMaintenance(preferencesData, mergedCategories, 
       }
     }
 
-    if (typeof window !== 'undefined' && typeof window.sweepAndRecalibrateIngredientDefaults === 'function') {
-      try {
-        const recalibratedCount = await window.sweepAndRecalibrateIngredientDefaults();
-        if (recalibratedCount > 0) {
-          const { invalidateSolverCache } = await import('./RecipeProductSolver.js');
-          if (typeof invalidateSolverCache === 'function') {
-            invalidateSolverCache();
-          }
-        }
-      } catch (e) {
-        console.warn('[Maintenance] sweepAndRecalibrateIngredientDefaults failed:', e);
-      }
-    }
-
     try {
       const { migrateLegacyRecipeProductBindings, sanitizeStoredAliasesAndItemWeights } = await import('./MaintenanceService.js');
       if (typeof sanitizeStoredAliasesAndItemWeights === 'function') {

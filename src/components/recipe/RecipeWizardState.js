@@ -36,7 +36,7 @@ export const wizardState = {
       { sectionTitle: 'Main Ingredients', ingredients: [] }
     ],
     methodSteps: [],
-    macros: { calories: 450, protein: 28, carbs: 40, fat: 16 },
+    macros: null,
     enhanced: null
   },
   baseOriginalRecipe: null,
@@ -91,7 +91,7 @@ export function stashActiveVariantSnapshot() {
   const flatIngs = sections.flatMap(s => s.ingredients || []);
   const steps = Array.isArray(rec.methodSteps) ? [...rec.methodSteps] : [];
   const serves = Number(rec.servings || rec.serves || 4) || 4;
-  const macros = rec.macros ? { ...rec.macros } : { calories: 450, protein: 28, carbs: 40, fat: 16 };
+  const macros = rec.macros ? { ...rec.macros } : null;
 
   if (!wizardState.variantSnapshots) {
     wizardState.variantSnapshots = { original: null, enhanced: null };
@@ -142,7 +142,7 @@ export function switchWizardVariant(targetVariant, modalWrap = null) {
         ingredients: JSON.parse(JSON.stringify(origSnap?.ingredients || rec.ingredients || [])),
         methodSteps: [...(origSnap?.methodSteps || rec.methodSteps || [])],
         servings: origSnap?.servings || rec.servings || 4,
-        macros: { ...(origSnap?.macros || rec.macros || { calories: 500, protein: 35, carbs: 42, fat: 16 }) }
+        macros: (origSnap?.macros || rec.macros) ? { ...(origSnap?.macros || rec.macros) } : null
       };
     }
 
@@ -256,7 +256,7 @@ export function resetWizardState() {
       { sectionTitle: 'Main Ingredients', ingredients: [] }
     ],
     methodSteps: [],
-    macros: { calories: 450, protein: 28, carbs: 40, fat: 16 },
+    macros: null,
     enhanced: null
   };
 }

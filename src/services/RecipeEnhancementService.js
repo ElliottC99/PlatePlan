@@ -603,16 +603,30 @@ export function buildEnhancedRecipePayload(originalRecipe, adjustedIngredients, 
   let finalIngredients = [];
 
   if (Array.isArray(originalRecipe.ingredientSections) && originalRecipe.ingredientSections.length > 0) {
+    let flatIdx = 0;
     finalSections = originalRecipe.ingredientSections.map(sec => {
       const updatedSecIngs = (sec.ingredients || []).map(ing => {
-        const matchedAdj = adjustedIngredients.find(ai => (ai.id && ai.id === ing.id) || (ai.name && ai.name.toLowerCase() === ing.name.toLowerCase()));
+        const byIdx = adjustedIngredients[flatIdx++];
+        const matchedAdj = (byIdx && ((byIdx.id && byIdx.id === ing.id) || byIdx._idx === flatIdx - 1))
+          ? byIdx
+          : adjustedIngredients.find(ai => (ai.id && ai.id === ing.id) || (ai.name && ing.name && ai.name.toLowerCase() === ing.name.toLowerCase()));
         if (matchedAdj) {
-          return {
+          const merged = {
             ...ing,
+            name: matchedAdj.name || ing.name,
             qty: matchedAdj.qty,
             amount: matchedAdj.qty,
-            unit: matchedAdj.unit || ing.unit
+            unit: matchedAdj.unit || ing.unit,
+            ingredientId: matchedAdj.ingredientId !== undefined ? matchedAdj.ingredientId : ing.ingredientId,
+            subtypeId: matchedAdj.subtypeId !== undefined ? matchedAdj.subtypeId : ing.subtypeId,
+            subtypeName: matchedAdj.subtypeName !== undefined ? matchedAdj.subtypeName : ing.subtypeName,
+            categoryId: matchedAdj.categoryId !== undefined ? matchedAdj.categoryId : ing.categoryId,
+            isCategoryDefault: matchedAdj.isCategoryDefault !== undefined ? matchedAdj.isCategoryDefault : ing.isCategoryDefault,
+            ...(matchedAdj.category ? { category: matchedAdj.category } : {})
           };
+          delete merged.productId;
+          delete merged.bankId;
+          return merged;
         }
         return { ...ing };
       });
@@ -645,19 +659,21 @@ export function buildEnhancedRecipePayload(originalRecipe, adjustedIngredients, 
     }
   });
 
-  // Handle swap adjustments
+  // Handle swap adjustments (taxonomy-only; never persist productId/bankId)
   adjustments.filter(a => a.type === 'swap' && a.active !== false).forEach(swapAdj => {
-    const targetName = String(swapAdj.ingredientName || '').toLowerCase();
+    const targetName = String(swapAdj.ingredientName || '').toLowerCase().trim();
     const replaceName = (item) => {
-      if (String(item.name || '').toLowerCase() === targetName) {
+      if (String(item.name || '').toLowerCase().trim() === targetName) {
         item.name = swapAdj.swapTo;
         item.raw = `${item.qty || 1}${item.unit || 'g'} ${swapAdj.swapTo}`;
         if (swapAdj.postTaxonomy) {
-          if (swapAdj.postTaxonomy.productId) item.productId = swapAdj.postTaxonomy.productId;
-          if (swapAdj.postTaxonomy.productName) item.productName = swapAdj.postTaxonomy.productName;
-          if (swapAdj.postTaxonomy.ingredientId) item.ingredientId = swapAdj.postTaxonomy.ingredientId;
-          if (swapAdj.postTaxonomy.subtypeId) item.subtypeId = swapAdj.postTaxonomy.subtypeId;
-          if (swapAdj.postTaxonomy.subtype) item.subtypeName = swapAdj.postTaxonomy.subtype;
+          delete item.productId;
+          delete item.bankId;
+          if (swapAdj.isCustom || 'ingredientId' in swapAdj.postTaxonomy) item.ingredientId = swapAdj.postTaxonomy.ingredientId || null;
+          if (swapAdj.isCustom || 'subtypeId' in swapAdj.postTaxonomy) item.subtypeId = swapAdj.postTaxonomy.subtypeId || null;
+          if (swapAdj.isCustom || 'subtype' in swapAdj.postTaxonomy) item.subtypeName = swapAdj.postTaxonomy.subtype || null;
+          if (swapAdj.isCustom || 'categoryId' in swapAdj.postTaxonomy) item.categoryId = swapAdj.postTaxonomy.categoryId || null;
+          if (swapAdj.isCustom || 'isCategoryDefault' in swapAdj.postTaxonomy) item.isCategoryDefault = Boolean(swapAdj.postTaxonomy.isCategoryDefault);
           if (swapAdj.postTaxonomy.category) item.category = swapAdj.postTaxonomy.category;
         }
       }

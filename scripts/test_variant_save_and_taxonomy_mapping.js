@@ -287,7 +287,7 @@ console.log('\n--- Test 4: Free-Hand Custom Swaps Application ---');
   const swappedIng = live.livePayload.ingredients.find(i => i.name === 'Organic Firm Tofu');
   assert(swappedIng, 'Target ingredient must be swapped to Organic Firm Tofu');
   assert.strictEqual(swappedIng.qty, 250, 'Swapped ingredient must use the proposed quantity of 250g');
-  assert.strictEqual(swappedIng.productId, 'p_tofu_def', 'Swapped ingredient must carry postTaxonomy.productId');
+  assert.strictEqual(swappedIng.productId, undefined, 'Swapped ingredient must strip productId (taxonomy-only dynamic binding)');
   console.log('✅ Test 4 Passed: Free-hand custom swaps flow cleanly into the synthesized enhanced payload.');
 }
 

@@ -87,7 +87,7 @@ export function swapPlanMealSlots(plan, sourceDayKey, targetDayKey, mealType = '
   slots[srcKey] = srcDay;
   slots[tgtKey] = tgtDay;
 
-  // 2. Migrate day-scoped productSelections and substitutions for this mealType
+  // 2. Migrate day-scoped manual substitutions for this mealType
   const swapDayScopedDict = (dict) => {
     if (!dict || typeof dict !== 'object') return;
     const suffixes = [keyMain, keyE, keyC, `${keyMain}_E`, `${keyMain}_C`];
@@ -109,7 +109,6 @@ export function swapPlanMealSlots(plan, sourceDayKey, targetDayKey, mealType = '
     srcEntries.forEach(([k, v]) => { dict[k] = v; });
     tgtEntries.forEach(([k, v]) => { dict[k] = v; });
   };
-  swapDayScopedDict(nextPlan.productSelections);
   swapDayScopedDict(nextPlan.substitutions);
 
   // 3. Clear eaten ticks for both dates for this mealType

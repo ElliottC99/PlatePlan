@@ -110,23 +110,23 @@ export function resolveDefaultProduct(item, products = []) {
   if (!item) return null;
   const list = Array.isArray(products) ? products : Object.values(products || {});
 
-  // 1. If ingredient explicitly specifies defaultProductId, that product is the designated default
-  if (item.defaultProductId) {
-    const matched = list.find(p => String(p.id) === String(item.defaultProductId));
-    if (matched) return { ...matched, isAutoDefault: true };
-  }
-
-  // 2. Candidate pool for this ingredient or subtype
+  // 1. Candidate pool for this ingredient or subtype (ranked dynamically by active strategy)
   const linked = list.filter(p =>
     String(p.ingredientId) === String(item.id) ||
     String(p.subtypeId) === String(item.id) ||
     String(p.groupId) === String(item.id)
   );
+  if (linked.length === 0 && item.defaultProductId) {
+    const legacyMatched = list.find(p => String(p.id) === String(item.defaultProductId));
+    if (legacyMatched) return { ...legacyMatched, isAutoDefault: true };
+  }
   const pool = linked.length > 0 ? linked : list;
 
   if (pool.length > 0) {
     const state = typeof getState === 'function' ? getState() : {};
-    const criterion = state?.settings?.autoDefaultStrategy
+    const criterion = state?.preferences?.autoDefaultStrategy
+      || state?.preferences?.autoDefaultCriterion
+      || state?.settings?.autoDefaultStrategy
       || state?.settings?.autoDefaultCriterion
       || state?.userPrefs?.autoDefaultStrategy
       || state?.userPrefs?.autoDefaultCriterion

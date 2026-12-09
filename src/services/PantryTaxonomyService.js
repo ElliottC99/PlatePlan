@@ -689,12 +689,8 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
   const cat = line.category || line.categoryId || line.cat || null;
   const directProdId = line.productId || line.bankId || null;
 
-  function pickBestProduct(candidatePool, { respectExplicitAutoDefault = true } = {}) {
+  function pickBestProduct(candidatePool) {
     if (!candidatePool || candidatePool.length === 0) return null;
-    if (respectExplicitAutoDefault) {
-      const explicitAuto = candidatePool.find(p => p && p.isAutoDefault);
-      if (explicitAuto) return explicitAuto;
-    }
     if (candidatePool.length === 1) return candidatePool[0];
     const sorted = [...candidatePool].sort((a, b) => compareProductsByStrategy(a, b, criterion));
     return sorted[0] || null;
@@ -704,10 +700,6 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
   if (subId) {
     const subStr = String(subId);
     const subObj = index.subtypeById.get(subStr);
-    if (subObj?.defaultProductId) {
-      const def = index.productsById.get(String(subObj.defaultProductId));
-      if (def) return def;
-    }
     const subPool = index.productsBySubtypeId.get(subStr) || [];
     if (subPool.length > 0) {
       const best = pickBestProduct(subPool);
@@ -721,10 +713,6 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
     const ingStr = String(ingId).replace(/^grp_/, '');
     const rootItem = index.ingredientsById.get(ingStr) || index.ingredientsById.get(String(ingId));
     if (rootItem) {
-      if (rootItem.defaultProductId) {
-        const def = index.productsById.get(String(rootItem.defaultProductId));
-        if (def) return def;
-      }
       const candidatePool = index.productsByIngredientId.get(String(rootItem.id)) || [];
       if (candidatePool.length > 0) {
         const best = pickBestProduct(candidatePool);
@@ -740,9 +728,7 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
     const normCat = String(cat).trim().toLowerCase();
     const candidatePool = index.productsByCategoryLower.get(normCat) || [];
     if (candidatePool.length > 0) {
-      // Category pools span multiple Root Items (each with its own per-root isAutoDefault),
-      // so compare macros/strategy across the whole category instead of picking the first isAutoDefault.
-      const best = pickBestProduct(candidatePool, { respectExplicitAutoDefault: false });
+      const best = pickBestProduct(candidatePool);
       if (best) return best;
     }
   }
@@ -760,22 +746,22 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
     if (nameMatched) return nameMatched;
 
     const resolveRootProduct = (root) => {
-      if (root.defaultProductId) {
-        const def = prodsList.find(p => String(p.id) === String(root.defaultProductId));
-        if (def) return def;
-      }
       const subtypeIds = new Set((root.subtypes || []).map(s => String(s.id)));
       const candidatePool = prodsList.filter(p => subtypeIds.has(String(p.subtypeId)) || String(p.ingredientId) === String(root.id));
-      return candidatePool.length > 0 ? pickBestProduct(candidatePool) : null;
+      if (candidatePool.length > 0) return pickBestProduct(candidatePool);
+      if (root.defaultProductId) {
+        return prodsList.find(p => String(p.id) === String(root.defaultProductId)) || null;
+      }
+      return null;
     };
 
     const resolveSubtypeProduct = (sub) => {
-      if (sub.defaultProductId) {
-        const def = prodsList.find(p => String(p.id) === String(sub.defaultProductId));
-        if (def) return def;
-      }
       const subPool = prodsList.filter(p => String(p.subtypeId) === String(sub.id));
-      return subPool.length > 0 ? pickBestProduct(subPool) : null;
+      if (subPool.length > 0) return pickBestProduct(subPool);
+      if (sub.defaultProductId) {
+        return prodsList.find(p => String(p.id) === String(sub.defaultProductId)) || null;
+      }
+      return null;
     };
 
     const rawClean = cleanIngredientPhraseForAlias(rawName) || rawName;
@@ -822,193 +808,8 @@ export function resolveDynamicProductForIngredient(line, { products = [], ingred
   return null;
 }
 
-/**
- * Freezes resolved product IDs for ingredients in a meal plan to decouple
- * planned meals from future changes in the pantry bank.
- * @param {Object} plan 
- * @param {Object} [options]
- * @returns {Object} productSelections dictionary
- */
-export function freezeProductSelectionsForPlan(plan, { products = [], ingredients = [], recipes = [], preferences = null, forceOverwrite = false, clearDaySlots = null } = {}) {
-  if (!plan || typeof plan !== 'object') return {};
-  const currentSelections = { ...(plan.productSelections || {}) };
-
-  if (Array.isArray(clearDaySlots)) {
-    clearDaySlots.forEach(({ dayKey, slotKeys }) => {
-      (slotKeys || []).forEach(sk => {
-        const prefix = `${dayKey}_${sk}:`;
-        Object.keys(currentSelections).forEach(k => {
-          if (k.startsWith(prefix)) delete currentSelections[k];
-        });
-      });
-    });
-  }
-
-  const state = (products.length && ingredients.length && recipes.length)
-    ? null
-    : (typeof window !== 'undefined' && typeof window.getState === 'function' ? window.getState() : (typeof getState === 'function' ? getState() : {}));
-
-  const allProducts = products.length ? products : (state?.products || []);
-  const allIngredients = ingredients.length ? ingredients : (state?.rootItems || state?.ingredients || []);
-  const allRecipes = recipes.length ? recipes : (state?.recipes || []);
-  const activePrefs = preferences || state?.preferences || state?.userPrefs || state?.settings || {};
-  const prepGroups = Array.isArray(plan.mealPrepGroups) ? plan.mealPrepGroups : [];
-
-  const getMealType = (sk) => {
-    const base = String(sk || '').replace(/_?(E|C)$/, '').toLowerCase();
-    return ['breakfast', 'lunch', 'dinner', 'snack', 'snacking'].includes(base) ? (base === 'snacking' ? 'snack' : base) : 'dinner';
-  };
-
-  const writeSolvedSelections = (eventIds, recipe, variant, mealType, activeProfile) => {
-    const source = (variant === 'enhanced' && recipe.enhanced) ? recipe.enhanced : recipe;
-    const ingList = (source.ingredientSections && source.ingredientSections.length)
-      ? source.ingredientSections.flatMap(s => s.ingredients || [])
-      : (Array.isArray(source.ingredients) ? source.ingredients : []);
-    if (ingList.length === 0) return;
-
-    const lineKeys = buildRecipeLineKeys(ingList);
-    const solved = allProducts.length > 0
-      ? solveOptimalRecipeProducts(recipe, {
-          variant,
-          mealType,
-          activeProfile,
-          products: allProducts,
-          ingredients: allIngredients,
-          preferences: activePrefs
-        })
-      : null;
-
-    ingList.forEach((ing, idx) => {
-      if (!ing || ing.excludeNutrition) return;
-      const lineKey = lineKeys[idx];
-      const legacyKey = ing.subtypeId || ing.ingredientId || (ing.categoryId ? `cat:${String(ing.categoryId).trim().toLowerCase()}` : ing.name);
-      const writeKey = lineKey || legacyKey;
-      if (!writeKey) return;
-
-      const resolved = solved?.selections?.get(lineKey) || resolveDynamicProductForIngredient(ing, {
-        products: allProducts,
-        ingredients: allIngredients,
-        preferences: activePrefs
-      });
-      if (!resolved || !resolved.id) return;
-
-      eventIds.forEach(evId => {
-        const scopedKey = `${evId}:${writeKey}`;
-        if (!forceOverwrite && currentSelections[scopedKey]) return;
-        currentSelections[scopedKey] = resolved.id;
-      });
-    });
-  };
-
-  const processSingleSlot = (dayKey, slotKey, slotVal, profileOverride = null) => {
-    if (!slotVal || slotVal.isSkipped || slotVal.skipped) return;
-    if (slotVal.isSplit && (slotVal.elliott || slotVal.chloe)) {
-      if (slotVal.elliott) processSingleSlot(dayKey, `${slotKey}_E`, slotVal.elliott, 'elliott');
-      if (slotVal.chloe) processSingleSlot(dayKey, `${slotKey}_C`, slotVal.chloe, 'chloe');
-      return;
-    }
-    const recipeId = slotVal.recipeId || slotVal.id || (typeof slotVal === 'string' ? slotVal : null);
-    if (!recipeId) return;
-    const cleanRecId = String(recipeId).split('::')[0];
-    const rec = allRecipes.find(r => String(r.id) === cleanRecId);
-    if (!rec) return;
-
-    const variant = slotVal.variant || (String(recipeId).includes('::enhanced') ? 'enhanced' : 'original');
-    const mealType = getMealType(slotKey);
-    const inferredProfile = profileOverride || (String(slotKey).endsWith('E') || String(slotKey).endsWith('_E')
-      ? 'elliott'
-      : (String(slotKey).endsWith('C') || String(slotKey).endsWith('_C') ? 'chloe' : 'everyone'));
-    writeSolvedSelections([`${dayKey}_${slotKey}`], rec, variant, mealType, inferredProfile);
-  };
-
-  const processDaySlots = (dayKey, daySlots) => {
-    if (typeof daySlots !== 'object' || daySlots === null) return;
-    const handledKeys = new Set();
-    const dayNum = parseInt(String(dayKey).replace(/\D/g, ''), 10);
-
-    // Group shared E/C slots (same recipeId + variant, !isSplit) and solve ONCE with 'everyone'
-    for (const meal of ['breakfast', 'lunch', 'dinner', 'snack']) {
-      const kE = `${meal}E`;
-      const kC = `${meal}C`;
-      const sE = daySlots[kE];
-      const sC = daySlots[kC];
-      if (!sE || !sC || sE.isSkipped || sC.isSkipped || sE.isSplit || sC.isSplit) continue;
-      const idE = String(sE.recipeId || sE.id || (typeof sE === 'string' ? sE : '')).split('::')[0];
-      const idC = String(sC.recipeId || sC.id || (typeof sC === 'string' ? sC : '')).split('::')[0];
-      const varE = sE.variant || 'original';
-      const varC = sC.variant || 'original';
-      if (idE && idE === idC && varE === varC) {
-        const rec = allRecipes.find(r => String(r.id) === idE);
-        if (rec) {
-          const evIds = [`${dayKey}_${kE}`, `${dayKey}_${kC}`];
-          const matchedPrep = prepGroups.find(g =>
-            String(g.recipeId).split('::')[0] === idE &&
-            (!g.mealType || String(g.mealType).toLowerCase() === meal) &&
-            Array.isArray(g.days) && g.days.some(d => Number(d) === dayNum)
-          );
-          if (matchedPrep) {
-            const pId = matchedPrep.id || matchedPrep.prepGroupId || matchedPrep.key || `prep_${matchedPrep.recipeId}`;
-            evIds.push(pId);
-          }
-          writeSolvedSelections(evIds, rec, varE, meal, 'everyone');
-          handledKeys.add(kE);
-          handledKeys.add(kC);
-        }
-      }
-    }
-
-    Object.entries(daySlots).forEach(([slotKey, slotVal]) => {
-      if (handledKeys.has(slotKey)) return;
-      processSingleSlot(dayKey, slotKey, slotVal);
-    });
-  };
-
-  const slots = plan.slots || {};
-  if (Array.isArray(slots)) {
-    slots.forEach((daySlots, dayIdx) => processDaySlots(dayIdx, daySlots));
-  } else if (typeof slots === 'object' && slots !== null) {
-    Object.entries(slots).forEach(([dayKey, daySlots]) => processDaySlots(dayKey, daySlots));
-  }
-
-  if (Array.isArray(plan.days)) {
-    plan.days.forEach((dayObj, dayIdx) => {
-      const dayKey = dayObj.date || dayIdx;
-      if (Array.isArray(dayObj.meals)) {
-        dayObj.meals.forEach(meal => {
-          if (meal && meal.recipeId) {
-            processSingleSlot(dayKey, meal.mealType || 'meal', meal, 'everyone');
-          }
-        });
-      }
-    });
-  }
-
-  return currentSelections;
-}
-
-export function lockProductSelectionsForSlots(slots, priority = null, clearDaySlots = null) {
-  const state = typeof window !== 'undefined' && typeof window.getState === 'function'
-    ? window.getState()
-    : (typeof getState === 'function' ? getState() : {});
-  const plan = state?.currentPlan || state?.plan || {};
-  const basePrefs = state?.preferences || state?.userPrefs || state?.settings || {};
-  const resolvedCriterion = (priority && priority !== 'protein')
-    ? priority
-    : (basePrefs.autoDefaultStrategy || basePrefs.autoDefaultCriterion || basePrefs.productPriority || 'highest_protein_per_kcal');
-  return freezeProductSelectionsForPlan(
-    { productSelections: plan.productSelections, mealPrepGroups: plan.mealPrepGroups, slots },
-    {
-      preferences: { ...basePrefs, autoDefaultStrategy: resolvedCriterion, autoDefaultCriterion: resolvedCriterion },
-      forceOverwrite: Boolean(clearDaySlots),
-      clearDaySlots
-    }
-  );
-}
-
-if (typeof window !== 'undefined') {
-  window.lockProductSelectionsForSlots = lockProductSelectionsForSlots;
-  window.freezeProductSelectionsForPlan = freezeProductSelectionsForPlan;
-}
+// freezeProductSelectionsForPlan & lockProductSelectionsForSlots retired (Section 2):
+// All live screens resolve products dynamically via RecipeProductSolver + explicit plan.substitutions.
 
 export async function deleteSubtypeInDb(parentRootItem, unlinkedProducts) {
   if (!isDbAvailable()) return false;
