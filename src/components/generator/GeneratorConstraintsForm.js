@@ -7,6 +7,8 @@
  * - Slot exclusions and pinned recipes
  */
 import { getState } from '../../store/coreState.js';
+import { setPreferences } from '../../store/store.js';
+import { savePreferences } from '../../services/HouseholdRepository.js';
 
 import { renderFitScoreScopeUI, renderSkeletonGridUI } from '../planner/PlannerSkeletonGridUI.js';
 import store from '../../store/store.js';
@@ -44,10 +46,16 @@ export function renderConstraintsForm({
   skeletonGrid = {}
 } = {}) {
   const resolvedCadence = normalizeMealRepeatCadence(cadence);
-  const currentMin = typeof window !== 'undefined' && getState()?.prefs?.minFitScore !== undefined ? getState().prefs.minFitScore : minFitScore;
-  const currentMax = typeof window !== 'undefined' && getState()?.prefs?.maxFitScore !== undefined ? getState().prefs.maxFitScore : maxFitScore;
-  const currentGrid = typeof window !== 'undefined' && getState()?.skeletonGrid ? getState().skeletonGrid : skeletonGrid;
-  const gridTemplates = (typeof window !== 'undefined' && (getState()?.preferences?.gridTemplates || getState()?.userPrefs?.gridTemplates)) || [];
+  const curState = typeof window !== 'undefined' ? getState() : null;
+  const planSettings = curState?.preferences?.mealPlanSettings || {};
+  const currentMin = planSettings.minFitScore !== undefined
+    ? planSettings.minFitScore
+    : (curState?.prefs?.minFitScore !== undefined ? curState.prefs.minFitScore : minFitScore);
+  const currentMax = planSettings.maxFitScore !== undefined
+    ? planSettings.maxFitScore
+    : (curState?.prefs?.maxFitScore !== undefined ? curState.prefs.maxFitScore : maxFitScore);
+  const currentGrid = curState?.skeletonGrid ? curState.skeletonGrid : skeletonGrid;
+  const gridTemplates = (curState?.preferences?.gridTemplates || curState?.userPrefs?.gridTemplates) || [];
 
   return `
     <div class="card pp-generator-constraints-card" style="padding:20px;display:flex;flex-direction:column;gap:18px">
@@ -115,23 +123,26 @@ export function bindConstraintEvents(container, onRender) {
 
       if (key === 'plannerDays') state.currentPlannerDays = parseInt(val) || 7;
       if (key === 'plannerStartDate') state.currentPlannerStartDate = val;
-      if (key === 'cadenceBreakfast') {
-        state.prefs = state.prefs || {};
-        state.prefs.mealRepeatCadence = normalizeMealRepeatCadence(state.prefs.mealRepeatCadence);
-        state.prefs.mealRepeatCadence.breakfast = parseInt(val, 10) || DEFAULT_CADENCE.breakfast;
-      }
-      if (key === 'cadenceLunch') {
-        state.prefs = state.prefs || {};
-        state.prefs.mealRepeatCadence = normalizeMealRepeatCadence(state.prefs.mealRepeatCadence);
-        state.prefs.mealRepeatCadence.lunch = parseInt(val, 10) || DEFAULT_CADENCE.lunch;
-      }
-      if (key === 'cadenceDinner') {
-        state.prefs = state.prefs || {};
-        state.prefs.mealRepeatCadence = normalizeMealRepeatCadence(state.prefs.mealRepeatCadence);
-        state.prefs.mealRepeatCadence.dinner = parseInt(val, 10) || DEFAULT_CADENCE.dinner;
+      if (key === 'cadenceBreakfast' || key === 'cadenceLunch' || key === 'cadenceDinner') {
+        const curPrefs = state.preferences || {};
+        const curPlanSettings = curPrefs.mealPlanSettings || {};
+        const nextCadence = normalizeMealRepeatCadence(curPlanSettings.mealRepeatCadence || state.prefs?.mealRepeatCadence);
+        if (key === 'cadenceBreakfast') nextCadence.breakfast = parseInt(val, 10) || DEFAULT_CADENCE.breakfast;
+        if (key === 'cadenceLunch') nextCadence.lunch = parseInt(val, 10) || DEFAULT_CADENCE.lunch;
+        if (key === 'cadenceDinner') nextCadence.dinner = parseInt(val, 10) || DEFAULT_CADENCE.dinner;
+        const updatedPrefs = {
+          ...curPrefs,
+          mealPlanSettings: {
+            ...curPlanSettings,
+            mealRepeatCadence: nextCadence
+          }
+        };
+        setPreferences(updatedPrefs);
+        Promise.resolve(savePreferences(updatedPrefs)).catch(err =>
+          console.warn('[GeneratorConstraintsForm] Failed saving cadence preference:', err)
+        );
       }
 
-      if (typeof window.saveState === 'function') window.saveState();
       if (onRender) onRender();
     };
   });

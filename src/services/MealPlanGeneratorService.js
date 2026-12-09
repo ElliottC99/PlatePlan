@@ -251,14 +251,23 @@ export function generateMealPlan(options = {}) {
   const days = Number(options.days || state.currentPlannerDays || loadedPlan.days || 10) || 10;
   const startDateStr = options.startDate || state.currentPlannerStartDate || loadedPlan.dayDates?.[1]
     || loadedPlan.startDate || new Date().toISOString().split('T')[0];
-  const rawCadence = options.cadence || state.prefs?.mealRepeatCadence || {};
+  const planSettings = state.preferences?.mealPlanSettings || {};
+  const rawCadence = options.cadence || planSettings.mealRepeatCadence || state.prefs?.mealRepeatCadence || {};
   const cadence = {
     breakfast: Number(rawCadence.breakfast) || 1,
     lunch: Number(rawCadence.lunch) || 2,
     dinner: Number(rawCadence.dinner) || 2
   };
-  const minFitScore = Number(options.minFitScore !== undefined ? options.minFitScore : (state.prefs?.minFitScore || 0));
-  const maxFitScore = Number(options.maxFitScore !== undefined ? options.maxFitScore : (state.prefs?.maxFitScore || 100));
+  const minFitScore = Number(
+    options.minFitScore !== undefined
+      ? options.minFitScore
+      : (planSettings.minFitScore !== undefined ? planSettings.minFitScore : (state.prefs?.minFitScore || 0))
+  );
+  const maxFitScore = Number(
+    options.maxFitScore !== undefined
+      ? options.maxFitScore
+      : (planSettings.maxFitScore !== undefined ? planSettings.maxFitScore : (state.prefs?.maxFitScore || 100))
+  );
   const skeletonGrid = options.skeletonGrid || state.skeletonGrid || {};
   const rawRecipes = Array.isArray(options.recipes) ? options.recipes : (getState()?.recipes || []);
   const allRecipes = [];

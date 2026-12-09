@@ -11,7 +11,7 @@ import { enforceCategorySSOT } from '../utils/categoryEnforcer.js';
 import { getState, setCategories, setIngredients, setProducts, setRecipes, saveStateCache } from '../store/store.js';
 import { getCategories, saveCategories } from './CategoryRepository.js';
 import { getProducts, saveProduct, deleteProduct, addProductToBatch } from './ProductRepository.js';
-import { addRecipeToBatch, batchUpdateRecipesInDb } from './RecipeFirestoreRepository.js';
+import { addRecipeToBatch, batchUpdateRecipesInDb, sanitizeForFirestore } from './RecipeFirestoreRepository.js';
 import { compareProductsByStrategy } from './PantryHierarchyService.js';
 import { cleanIngredientPhraseForAlias, normalizeTaxonomyName, stemIngredientName } from './RecipeIngredientParser.js';
 import { solveOptimalRecipeProducts, buildRecipeLineKeys, buildCatalogIndex } from './RecipeProductSolver.js';
@@ -45,17 +45,23 @@ export async function getRootItems() {
   }
 }
 
+export function prepareIngredientForFirestore(rootItem, products = [], timestamp = new Date().toISOString()) {
+  if (!rootItem || typeof rootItem !== 'object') return {};
+  const enforced = enforceCategorySSOT({ ingredients: [rootItem], products });
+  const finalItem = enforced.ingredients[0] || rootItem;
+  const itemData = { ...finalItem, schemaVersion: 2, updatedAt: timestamp };
+  delete itemData.id;
+  delete itemData.ref;
+  return sanitizeForFirestore(itemData);
+}
+
 export async function saveRootItem(rootItem) {
   try {
     if (!isDbAvailable() || !rootItem || typeof rootItem !== 'object') return { success: false, error: 'Invalid' };
     const prods = (typeof window !== 'undefined' && getState()?.products) || [];
-    const enforced = enforceCategorySSOT({ ingredients: [rootItem], products: prods });
-    const finalItem = enforced.ingredients[0] || rootItem;
-    const itemData = { ...finalItem, schemaVersion: 2, updatedAt: new Date().toISOString() };
     const colRef = db.collection('households').doc(HOUSEHOLD_ID).collection('ingredients');
     const itemId = rootItem.id || colRef.doc().id;
-    delete itemData.id;
-    delete itemData.ref;
+    const itemData = prepareIngredientForFirestore(rootItem, prods);
     await colRef.doc(String(itemId)).set(itemData, { merge: true });
     return { success: true, id: itemId };
   } catch (err) {
@@ -632,12 +638,12 @@ export async function applyGuidedDelete(plan, { timeoutMs = GUIDED_DELETE_COMMIT
   const household = db.collection('households').doc(HOUSEHOLD_ID);
   const batch = db.batch();
   const stamp = new Date().toISOString();
+  const existingProducts = (typeof window !== 'undefined' && getState()?.products) || [];
   for (const w of plan.writes) {
     if (w.type === 'product') addProductToBatch(batch, w.data);
     else if (w.type === 'recipe') addRecipeToBatch(batch, w.data);
     else if (w.type === 'item') {
-      const data = { ...w.data, schemaVersion: 2, updatedAt: stamp };
-      delete data.id;
+      const data = prepareIngredientForFirestore(w.data, existingProducts, stamp);
       batch.set(household.collection('ingredients').doc(String(w.data.id)), data, { merge: true });
     } else if (w.type === 'deleteItem') batch.delete(household.collection('ingredients').doc(String(w.id)));
     else if (w.type === 'categories') batch.set(household.collection('settings').doc('categories'), { categories: w.data, updatedAt: stamp }, { merge: true });

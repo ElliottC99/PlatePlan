@@ -212,16 +212,21 @@ export function stripProductIdsFromIngredients(recipe) {
   return copy;
 }
 
+export function prepareRecipeForFirestore(recipe, timestamp = new Date().toISOString()) {
+  if (!recipe || typeof recipe !== 'object') return {};
+  const cleanedRecipe = stripProductIdsFromIngredients(cleanLegacyMacros(recipe));
+  const recipeData = { ...cleanedRecipe, schemaVersion: 2, updatedAt: timestamp };
+  delete recipeData.id;
+  return sanitizeForFirestore(recipeData);
+}
+
 export async function saveRecipe(recipe, _uid) {
   try {
     if (!isDbAvailable()) return { success: false, offline: true, error: 'Database unavailable' };
     if (!recipe || typeof recipe !== 'object') return { success: false, error: 'Invalid recipe data' };
-    const cleanedRecipe = stripProductIdsFromIngredients(cleanLegacyMacros(recipe));
-    const recipeData = { ...cleanedRecipe, schemaVersion: 2, updatedAt: new Date().toISOString() };
     const colRef = db.collection('households').doc(HOUSEHOLD_ID).collection('recipes');
     const recipeId = recipe.id || colRef.doc().id;
-    delete recipeData.id;
-    const sanitizedData = sanitizeForFirestore(recipeData);
+    const sanitizedData = prepareRecipeForFirestore(recipe);
     await colRef.doc(String(recipeId)).set(sanitizedData, { merge: true });
     return { success: true, id: recipeId };
   } catch (err) {
@@ -282,9 +287,8 @@ export async function recalibrateRecipeMacrosAndDismissAdvisoriesInDb(recipe, ad
     const batch = db.batch();
     const recipeColRef = db.collection('households').doc(HOUSEHOLD_ID).collection('recipes');
     const recipeId = recipe.id;
-    const recipeData = { ...recipe, schemaVersion: 2, updatedAt: new Date().toISOString() };
-    delete recipeData.id;
-    const recipeDocRef = recipeColRef.doc(recipeId);
+    const recipeData = prepareRecipeForFirestore(recipe);
+    const recipeDocRef = recipeColRef.doc(String(recipeId));
     batch.set(recipeDocRef, recipeData, { merge: true });
 
     let unionVal;
@@ -295,10 +299,7 @@ export async function recalibrateRecipeMacrosAndDismissAdvisoriesInDb(recipe, ad
     }
 
     const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
-    const rootRef = db.collection('households').doc(HOUSEHOLD_ID);
-
     batch.set(prefRef, { dismissedQualityAdvisories: unionVal }, { merge: true });
-    batch.set(rootRef, { dismissedQualityAdvisories: unionVal }, { merge: true });
 
     await batch.commit();
     return true;
@@ -316,9 +317,8 @@ export async function batchRecalibrateRecipesInDb(recipeUpdates, advisoryKeysToD
 
     recipeUpdates.forEach(r => {
       const rId = r.id;
-      const rData = { ...r, schemaVersion: 2, updatedAt: new Date().toISOString() };
-      delete rData.id;
-      const rDocRef = recipeColRef.doc(rId);
+      const rData = prepareRecipeForFirestore(r);
+      const rDocRef = recipeColRef.doc(String(rId));
       batch.set(rDocRef, rData, { merge: true });
     });
 
@@ -331,10 +331,7 @@ export async function batchRecalibrateRecipesInDb(recipeUpdates, advisoryKeysToD
       }
 
       const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
-      const rootRef = db.collection('households').doc(HOUSEHOLD_ID);
-
       batch.set(prefRef, { dismissedQualityAdvisories: unionVal }, { merge: true });
-      batch.set(rootRef, { dismissedQualityAdvisories: unionVal }, { merge: true });
     }
 
     await batch.commit();
@@ -345,10 +342,9 @@ export async function batchRecalibrateRecipesInDb(recipeUpdates, advisoryKeysToD
   }
 }
 
-// Adds a recipe write to a batch the caller commits, stamped and merged as batchUpdateRecipesInDb does.
+// Adds a recipe write to a batch the caller commits, stamped and sanitized as batchUpdateRecipesInDb does.
 export function addRecipeToBatch(batch, recipe) {
-  const rData = { ...recipe, schemaVersion: 2, updatedAt: new Date().toISOString() };
-  delete rData.id;
+  const rData = prepareRecipeForFirestore(recipe);
   batch.set(db.collection('households').doc(HOUSEHOLD_ID).collection('recipes').doc(String(recipe.id)), rData, { merge: true });
 }
 
@@ -363,11 +359,8 @@ export async function batchUpdateRecipesInDb(recipeUpdates) {
       const batch = db.batch();
       chunk.forEach(r => {
         const rId = r.id;
-        const cleanedRecipe = stripProductIdsFromIngredients(cleanLegacyMacros(r));
-        const rData = { ...cleanedRecipe, schemaVersion: 2, updatedAt: new Date().toISOString() };
-        delete rData.id;
-        const sanitizedData = sanitizeForFirestore(rData);
-        const rDocRef = recipeColRef.doc(rId);
+        const sanitizedData = prepareRecipeForFirestore(r);
+        const rDocRef = recipeColRef.doc(String(rId));
         batch.set(rDocRef, sanitizedData, { merge: true });
       });
       await batch.commit();
@@ -628,9 +621,7 @@ export async function mergeDuplicateRecipeCluster(clusterMembers, chosenCanonica
       const colRef = db.collection('households').doc(HOUSEHOLD_ID).collection('recipes');
       const batch = db.batch();
 
-      const cleaned = cleanLegacyMacros(merged);
-      const recipeData = { ...cleaned, schemaVersion: 2, updatedAt: new Date().toISOString() };
-      delete recipeData.id;
+      const recipeData = prepareRecipeForFirestore(merged);
       batch.set(colRef.doc(String(canonical.id)), recipeData, { merge: true });
 
       for (const dup of duplicatesToDelete) {

@@ -9,7 +9,7 @@ import { renderRecipeDetailModalContent, formatRecipeIngredientRow, renderRecipe
 import { isRecipeVariantFavourite } from '../views/RecipeVaultView.js';
 import { calculateMealFitScore, getFitScoreTierMeta, extractRecipeMacros } from '../utils/fitScoreCalculator.js';
 import { resolveMealSplitPercentages } from '../utils/nutritionCalculator.js';
-import { getState } from '../store/store.js';
+import { getState, setRecipes, updateRecipeInStore } from '../store/store.js';
 import { normalizeMethodSteps } from '../utils/stringUtils.js';
 import { solveOptimalRecipeProducts, buildRecipeLineKeys } from './RecipeProductSolver.js';
 import { extractSlotProductOverrides } from './MealPlanGeneratorService.js';
@@ -425,12 +425,7 @@ export async function openEnhanceRecipeModalForCurrent(recipeId) {
       };
       try {
         await saveRecipe(updatedRecipe);
-        if (state.recipes) {
-          const idx = state.recipes.findIndex(r => String(r.id) === String(found.id));
-          if (idx !== -1) {
-            state.recipes[idx] = updatedRecipe;
-          }
-        }
+        updateRecipeInStore(updatedRecipe);
         previewState.recipe = updatedRecipe;
         previewState.currentTab = 'enhanced';
         if (typeof window.renderRecipeVault === 'function') {
@@ -487,10 +482,14 @@ export async function removeCurrentEnhancedVariant(recipeId) {
 
         const found = recipes.find(rec => String(rec.id) === String(recipeId));
         if (found) {
-          delete found.enhanced;
-          delete found.enhancedFitScore;
-          if (found.variants) delete found.variants.enhanced;
-          found._bestVariant = 'original';
+          const cleaned = { ...found, _bestVariant: 'original' };
+          delete cleaned.enhanced;
+          delete cleaned.enhancedFitScore;
+          if (cleaned.variants) {
+            cleaned.variants = { ...cleaned.variants };
+            delete cleaned.variants.enhanced;
+          }
+          setRecipes(recipes.map(rec => String(rec.id) === String(recipeId) ? cleaned : rec));
         }
 
         const favList = state.userPrefs?.variantFavourites;
@@ -533,28 +532,34 @@ export async function copyMethodFromOriginalRecipe(recipeId) {
     return;
   }
 
-  if (!r.enhanced) r.enhanced = {};
-  r.enhanced.method = [...normalizedSteps];
-  r.enhanced.methodSteps = [...normalizedSteps];
-  if (r.variants && r.variants.enhanced) {
-    r.variants.enhanced.method = [...normalizedSteps];
-    r.variants.enhanced.methodSteps = [...normalizedSteps];
-  }
-
-  const found = recipes.find(rec => String(rec.id) === String(recipeId));
-  if (found && found !== r) {
-    if (!found.enhanced) found.enhanced = {};
-    found.enhanced.method = [...normalizedSteps];
-    found.enhanced.methodSteps = [...normalizedSteps];
-    if (found.variants && found.variants.enhanced) {
-      found.variants.enhanced.method = [...normalizedSteps];
-      found.variants.enhanced.methodSteps = [...normalizedSteps];
-    }
-  }
+  const updatedRecipe = {
+    ...r,
+    enhanced: {
+      ...(r.enhanced || {}),
+      method: [...normalizedSteps],
+      methodSteps: [...normalizedSteps]
+    },
+    ...(r.variants?.enhanced
+      ? {
+          variants: {
+            ...r.variants,
+            enhanced: {
+              ...r.variants.enhanced,
+              method: [...normalizedSteps],
+              methodSteps: [...normalizedSteps]
+            }
+          }
+        }
+      : {})
+  };
 
   try {
     const { saveRecipe } = await import('./RecipeFirestoreRepository.js');
-    await saveRecipe(r);
+    await saveRecipe(updatedRecipe);
+    updateRecipeInStore(updatedRecipe);
+    if (previewState.recipe && String(previewState.recipe.id) === String(recipeId)) {
+      previewState.recipe = updatedRecipe;
+    }
     renderRecipePreview();
     if (typeof window.showPlatePlanToast === 'function') {
       window.showPlatePlanToast(`Copied ${normalizedSteps.length} method steps from original recipe.`);

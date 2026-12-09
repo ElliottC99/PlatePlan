@@ -62,13 +62,24 @@ export function removeIngredientFromStore(ingredientId) {
 
 export function sanitizePreferences(rawPreferences) {
   if (!rawPreferences || typeof rawPreferences !== 'object') return {};
-  
-  const cleaned = JSON.parse(JSON.stringify(rawPreferences));
-  
+
+  const cloned = JSON.parse(JSON.stringify(rawPreferences));
+  // Flatten legacy nested userPrefs before dropping the nested wrapper so no user data is lost.
+  const nestedUserPrefs = (cloned.userPrefs && typeof cloned.userPrefs === 'object') ? cloned.userPrefs : null;
+  const cleaned = nestedUserPrefs ? { ...nestedUserPrefs, ...cloned } : cloned;
+
   delete cleaned.planHistory;
   delete cleaned.ingredientGroups;
   delete cleaned.ingredientFamilies;
   delete cleaned.userPrefs;
+  delete cleaned.preferences;
+  delete cleaned.theme;
+  if (cleaned.settings && typeof cleaned.settings === 'object') {
+    delete cleaned.settings.theme;
+  }
+  if (!Array.isArray(cleaned.favouriteVariantIds) && Array.isArray(cleaned.favoriteVariantIds)) {
+    cleaned.favouriteVariantIds = cleaned.favoriteVariantIds;
+  }
 
   const keysToPurge = ['snapshots', 'history', 'cache', 'recipeSnapshots', 'ingredientCache', 'productCache', 'advisoryLogs'];
   const deepClean = (obj) => {
@@ -90,9 +101,9 @@ export function sanitizePreferences(rawPreferences) {
 
 export function setPreferences(newPreferences) {
   const safe = sanitizePreferences(newPreferences);
-  state.preferences = safe || null;
-  state.userPrefs = (safe && safe.userPrefs) ? safe.userPrefs : (safe || {});
-  state.settings = (safe && safe.settings) ? safe.settings : {};
+  state.preferences = safe || {};
+  state.userPrefs = state.preferences;
+  state.settings = (safe && safe.settings && typeof safe.settings === 'object') ? safe.settings : (state.settings || {});
   bumpSolverPrefsEpoch();
   saveStateCache(state);
   dispatchStateEvent('plateplan:state:preferences', state.preferences);

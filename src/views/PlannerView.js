@@ -68,15 +68,17 @@ export function renderPlannerWizard() {
     const daysVal = getState().currentPlannerDays || getState().currentPlan?.days || 10;
     const today = new Date().toISOString().split('T')[0];
     const startVal = getState().currentPlannerStartDate || getState().currentPlan?.dayDates?.[1] || today;
-    const cadence = { breakfast: 1, lunch: 2, dinner: 2, ...(getState()?.prefs?.mealRepeatCadence || {}) };
-    const minFitScore = getState()?.prefs?.minFitScore || 0;
+    const planSettings = getState()?.preferences?.mealPlanSettings || {};
+    const cadence = { breakfast: 1, lunch: 2, dinner: 2, ...(planSettings.mealRepeatCadence || getState()?.prefs?.mealRepeatCadence || {}) };
+    const minFitScore = planSettings.minFitScore !== undefined ? planSettings.minFitScore : (getState()?.prefs?.minFitScore || 0);
+    const maxFitScore = planSettings.maxFitScore !== undefined ? planSettings.maxFitScore : (getState()?.prefs?.maxFitScore || 100);
     const rawPinned = getState()?.currentPlanOptions?.pinnedMeals?.pinnedRecipes 
       || getState()?.currentPlanOptions?.pinnedMeals 
       || [];
     const pinned = Array.isArray(rawPinned) ? rawPinned : [];
 
     stepContentHtml = GeneratorConstraintsForm.renderConstraintsForm({
-      daysVal, startVal, cadence, minFitScore, pinned
+      daysVal, startVal, cadence, minFitScore, maxFitScore, pinned
     }) || '';
   } else if (currentStep === 2) {
     if (!hasActivePlan) {
