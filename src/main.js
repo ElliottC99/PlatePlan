@@ -30,8 +30,6 @@ import { renderScrollableSwapModal, toggleShoppingItemAcquired, getShoppingLineS
 import { renderPlanner, renderPlanLibrary } from './views/PlannerView.js';
 import { renderRecipeVault, toggleRecipeFavourite } from './views/RecipeVaultView.js';
 import { renderDataQualityView } from './views/DataQualityView.js';
-import './components/data-quality/ResolveUnlinkedModalUI.js';
-import './components/data-quality/UnlinkedSweeperUI.js';
 import { calculateMealFitScore } from './utils/fitScoreCalculator.js';
 import { renderFitScoreBadge } from './components/FitScoreBadge.js';
 import { renderSyncPanelModal, closeSyncPanelModal } from './components/sync/SyncPanelUI.js';

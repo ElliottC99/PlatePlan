@@ -45,8 +45,8 @@ export function renderTodayMacrosCard(totals = {}, targets = {}, profileNames = 
   const eTot = totals.elliott || totals.e || { calories: totals.calories || 0, protein: totals.protein || 0 };
   const cTot = totals.chloe || totals.c || { calories: totals.calories || 0, protein: totals.protein || 0 };
 
-  const eTgt = targets.elliott || targets.e || { calories: targets.calories || 2100, protein: targets.protein || 140 };
-  const cTgt = targets.chloe || targets.c || { calories: targets.calories || 1650, protein: targets.protein || 105 };
+  const eTgt = targets.elliott || targets.e || { calories: targets.calories || 0, protein: targets.protein || 0 };
+  const cTgt = targets.chloe || targets.c || { calories: targets.calories || 0, protein: targets.protein || 0 };
 
   const eName = profileNames.elliott || profileNames.e || 'Elliott';
   const cName = profileNames.chloe || profileNames.c || 'Chloe';
@@ -54,17 +54,30 @@ export function renderTodayMacrosCard(totals = {}, targets = {}, profileNames = 
   const renderPersonRow = (name, personTotals, personTargets, isLast = false) => {
     const cal = Math.round(Number(personTotals.calories || personTotals.cal || 0));
     const prot = Math.round(Number(personTotals.protein || personTotals.prot || 0));
-    const targetCal = Math.round(Number(personTargets.calories || personTargets.cal || 2000));
-    const targetProt = Math.round(Number(personTargets.protein || personTargets.prot || 120));
-
-    const calRawPct = Math.round((cal / (targetCal || 1)) * 100);
-    const protRawPct = Math.round((prot / (targetProt || 1)) * 100);
-    const calBarPct = Math.min(100, Math.max(0, calRawPct));
-    const protBarPct = Math.min(100, Math.max(0, protRawPct));
+    const targetCal = Math.round(Number(personTargets.calories || personTargets.cal || 0));
+    const targetProt = Math.round(Number(personTargets.protein || personTargets.prot || 0));
+    const hasTargets = targetCal > 0 && targetProt > 0;
 
     const dividerStyle = isLast
       ? ''
       : 'padding-bottom: 12px; margin-bottom: 12px; border-bottom: 0.5px solid var(--separator);';
+
+    if (!hasTargets) {
+      return `
+        <div style="${dividerStyle}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span style="font-size:14px; font-weight:700; color:var(--label);">${escapeHtml(name)}</span>
+            <button type="button" class="btn xs secondary" data-action="show-view" data-view="prefs" style="font-size:11px; font-weight:700; padding:4px 10px;">Set macro targets in Settings →</button>
+          </div>
+          <div style="font-size:12px; color:var(--secondary-label); margin-top:4px;">Today: ${cal} kcal · ${prot}g protein (no daily targets set)</div>
+        </div>
+      `;
+    }
+
+    const calRawPct = Math.round((cal / targetCal) * 100);
+    const protRawPct = Math.round((prot / targetProt) * 100);
+    const calBarPct = Math.min(100, Math.max(0, calRawPct));
+    const protBarPct = Math.min(100, Math.max(0, protRawPct));
 
     return `
       <div style="${dividerStyle}">

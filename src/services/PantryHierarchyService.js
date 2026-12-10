@@ -104,6 +104,39 @@ export function compareProductsByStrategy(a, b, criterion = 'highest_protein_per
 }
 
 /**
+ * Derives a product's effective category from its linked Root Item hierarchy
+ * so stale denormalized `product.category` fields never drift from taxonomy.
+ * Falls back to `product.category || product.cat || 'General'` only when unallocated.
+ */
+export function resolveEffectiveProductCategory(product, ingredientsOrMap = []) {
+  if (!product || typeof product !== 'object') return 'General';
+  let rootItem = null;
+  const ingId = product.ingredientId || product.groupId || null;
+  const subId = product.subtypeId || product.subTypeId || null;
+
+  if (ingredientsOrMap instanceof Map) {
+    if (ingId != null) rootItem = ingredientsOrMap.get(String(ingId)) || null;
+    if (!rootItem && subId != null) {
+      for (const ing of ingredientsOrMap.values()) {
+        if (Array.isArray(ing?.subtypes) && ing.subtypes.some(s => String(s.id) === String(subId))) {
+          rootItem = ing;
+          break;
+        }
+      }
+    }
+  } else if (Array.isArray(ingredientsOrMap)) {
+    if (ingId != null) {
+      rootItem = ingredientsOrMap.find(i => i && String(i.id) === String(ingId)) || null;
+    }
+    if (!rootItem && subId != null) {
+      rootItem = ingredientsOrMap.find(i => Array.isArray(i?.subtypes) && i.subtypes.some(s => String(s.id) === String(subId))) || null;
+    }
+  }
+
+  return rootItem?.category || rootItem?.cat || product.category || product.cat || 'General';
+}
+
+/**
  * Resolves the default product for an ingredient or subtype using specific sorting strategies.
  */
 export function resolveDefaultProduct(item, products = []) {

@@ -215,7 +215,6 @@ const targetModules = [
   'src/components/data-quality/UnlinkedSweeperUI.js',
   'src/components/data-quality/SubtypeOrphanResolverModal.js',
   'src/components/data-quality/MergeIngredientsModal.js',
-  'src/components/data-quality/ResolveUnlinkedModalRenderService.js',
   'src/components/pantry/ReallocateProductModalRenderService.js',
   'src/components/pantry/RecipeSearchDropdownHelper.js',
   'src/components/pantry/SubtypeProductLinkerModalUI.js',

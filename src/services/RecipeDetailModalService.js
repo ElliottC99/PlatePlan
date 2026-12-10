@@ -10,6 +10,7 @@ import { isRecipeVariantFavourite } from '../views/RecipeVaultView.js';
 import { calculateMealFitScore, getFitScoreTierMeta, extractRecipeMacros } from '../utils/fitScoreCalculator.js';
 import { resolveMealSplitPercentages } from '../utils/nutritionCalculator.js';
 import { getState, setRecipes, updateRecipeInStore } from '../store/store.js';
+import { resolveHouseholdProfileTargets } from '../store/coreState.js';
 import { normalizeMethodSteps } from '../utils/stringUtils.js';
 import { solveOptimalRecipeProducts, buildRecipeLineKeys } from './RecipeProductSolver.js';
 import { extractSlotProductOverrides } from './MealPlanGeneratorService.js';
@@ -59,11 +60,9 @@ function computeRecipeScaleMultiplier(activeR, mode, targetServes = 2, singleSer
   if (mode === 'elliott' || mode === 'e' || mode === 'chloe' || mode === 'c') {
     const state = (typeof window !== 'undefined' ? getState() : {}) || {};
     const userPrefs = state.preferences || state.userPrefs || {};
-    const profiles = userPrefs.profiles || {};
-    const eProf = profiles.elliott || profiles.e || { dailyKcal: 1950 };
-    const cProf = profiles.chloe || profiles.c || { dailyKcal: 1350 };
-    const eDaily = Number(eProf.dailyKcal) || 1950;
-    const cDaily = Number(cProf.dailyKcal) || 1350;
+    const resolvedTargets = resolveHouseholdProfileTargets(userPrefs);
+    const eDaily = resolvedTargets.elliott.dailyKcal;
+    const cDaily = resolvedTargets.chloe.dailyKcal;
 
     const resolvedMealType = (previewState.mealType && previewState.mealType !== 'all')
       ? previewState.mealType
@@ -77,7 +76,7 @@ function computeRecipeScaleMultiplier(activeR, mode, targetServes = 2, singleSer
     const eMealTarget = eDaily * ePct;
     const cMealTarget = cDaily * cPct;
     const totalKcalBudget = eMealTarget + cMealTarget;
-    const eShare = totalKcalBudget > 0 ? (eMealTarget / totalKcalBudget) : 0.59;
+    const eShare = totalKcalBudget > 0 ? (eMealTarget / totalKcalBudget) : 0.5;
     const cShare = totalKcalBudget > 0 ? (cMealTarget / totalKcalBudget) : 0.41;
 
     const splitRatio = (mode === 'elliott' || mode === 'e') ? eShare : cShare;
@@ -272,15 +271,15 @@ export function renderRecipePreview() {
     </div>
   ` : '<div style="color:var(--text3);font-size:13px">No method steps specified.</div>';
 
-  // 2. Extract live summed macros & targets directly from universal fitResult
-  const eMealTargetKcal = Math.round(fitResult?.details?.elliott?.kcalTarget || 735);
-  const cMealTargetKcal = Math.round(fitResult?.details?.chloe?.kcalTarget || 578);
-  const eMealTargetProt = Math.round(fitResult?.details?.elliott?.proteinTarget || 49);
-  const cMealTargetProt = Math.round(fitResult?.details?.chloe?.proteinTarget || 37);
+  // 2. Extract live summed macros & targets directly from universal fitResult (zero hardcoded fallbacks)
+  const eMealTargetKcal = Math.round(fitResult?.details?.elliott?.kcalTarget || 0);
+  const cMealTargetKcal = Math.round(fitResult?.details?.chloe?.kcalTarget || 0);
+  const eMealTargetProt = Math.round(fitResult?.details?.elliott?.proteinTarget || 0);
+  const cMealTargetProt = Math.round(fitResult?.details?.chloe?.proteinTarget || 0);
 
   const totalKcalBudget = eMealTargetKcal + cMealTargetKcal;
-  const eShare = totalKcalBudget > 0 ? (eMealTargetKcal / totalKcalBudget) : 0.56;
-  const cShare = totalKcalBudget > 0 ? (cMealTargetKcal / totalKcalBudget) : 0.44;
+  const eShare = totalKcalBudget > 0 ? (eMealTargetKcal / totalKcalBudget) : 0.5;
+  const cShare = totalKcalBudget > 0 ? (cMealTargetKcal / totalKcalBudget) : 0.5;
   const eSharePct = Math.round(eShare * 100), cSharePct = Math.round(cShare * 100);
 
   const singleKcalE = Math.round(fitResult?.details?.elliott?.recipeKcal || 0);
