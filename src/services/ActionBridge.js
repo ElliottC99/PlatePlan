@@ -360,16 +360,6 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
-  if (normalizedAction === 'manual-recalibrate-defaults') {
-    window.handleManualRecalibrateDefaults?.();
-    return true;
-  }
-
-  if (normalizedAction === 'manual-recalibrate-recipe-macros') {
-    window.handleManualRecalibrateRecipeMacros?.();
-    return true;
-  }
-
   if (normalizedAction === 'add-exclusion') {
     window.handleAddExclusionFromInput?.();
     return true;
@@ -538,18 +528,8 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
-  if (normalizedAction === 'close-macro-drift-preview-modal') {
-    window.closeMacroDriftPreviewModal?.();
-    return true;
-  }
-
   if (normalizedAction === 'close-subtype-orphan-resolver-modal') {
     window.closeSubtypeOrphanResolverModal?.();
-    return true;
-  }
-
-  if (normalizedAction === 'close-meal-plan-sync-warning-modal') {
-    window.closeMealPlanSyncWarningModal?.();
     return true;
   }
 

@@ -197,12 +197,13 @@ export function openRecipeWizard(initialMode = 'manual', editRecipeId = null, va
 
       const safeServes = Number(targetSource.servings || targetSource.serves || 4) || 4;
       const rawExtracted = extractRecipeMacros(targetSource, isEnhVariant ? 'enhanced' : 'original');
-      const safeMacros = {
-        calories: Number(rawExtracted.calories ?? rawExtracted.cal ?? targetSource.macros?.calories ?? 450),
-        protein: Number(rawExtracted.protein ?? rawExtracted.prot ?? targetSource.macros?.protein ?? 28),
-        carbs: Number(targetSource.macros?.carbs ?? targetSource.nutrition?.perServing?.carb ?? targetSource.carb ?? 40),
-        fat: Number(targetSource.macros?.fat ?? targetSource.nutrition?.perServing?.fat ?? targetSource.fat ?? 16)
-      };
+      const hasExtracted = Boolean(rawExtracted && (rawExtracted.calories > 0 || rawExtracted.cal > 0 || targetSource.macros?.calories > 0));
+      const safeMacros = hasExtracted ? {
+        calories: Number(rawExtracted.calories ?? rawExtracted.cal ?? targetSource.macros?.calories ?? 0),
+        protein: Number(rawExtracted.protein ?? rawExtracted.prot ?? targetSource.macros?.protein ?? 0),
+        carbs: Number(targetSource.macros?.carbs ?? targetSource.nutrition?.perServing?.carb ?? targetSource.carb ?? 0),
+        fat: Number(targetSource.macros?.fat ?? targetSource.nutrition?.perServing?.fat ?? targetSource.fat ?? 0)
+      } : null;
 
       const buildSectionsFromSource = (srcObj) => {
         if (!srcObj) return [{ sectionTitle: 'Main Ingredients', ingredients: [] }];
@@ -238,35 +239,37 @@ export function openRecipeWizard(initialMode = 'manual', editRecipeId = null, va
       const origSectionsSnapshot = buildSectionsFromSource(found);
       const origStepsSnapshot = extractRawSteps(found).map(s => typeof s === 'string' ? s.trim() : (s?.text || s?.instruction || s?.step || String(s || '')).trim()).filter(Boolean);
       const origExtracted = extractRecipeMacros(found, 'original');
+      const hasOrigMacros = Boolean(origExtracted && (origExtracted.calories > 0 || origExtracted.cal > 0 || found.macros?.calories > 0));
       wizardState.variantSnapshots = {
         original: {
           ingredientSections: JSON.parse(JSON.stringify(origSectionsSnapshot)),
           ingredients: JSON.parse(JSON.stringify(origSectionsSnapshot.flatMap(s => s.ingredients || []))),
           methodSteps: [...origStepsSnapshot],
           servings: Number(found.servings || found.serves || 4) || 4,
-          macros: {
-            calories: Number(origExtracted.calories ?? origExtracted.cal ?? found.macros?.calories ?? 450),
-            protein: Number(origExtracted.protein ?? origExtracted.prot ?? found.macros?.protein ?? 28),
-            carbs: Number(found.macros?.carbs ?? 40),
-            fat: Number(found.macros?.fat ?? 16)
-          }
+          macros: hasOrigMacros ? {
+            calories: Number(origExtracted.calories ?? origExtracted.cal ?? found.macros?.calories ?? 0),
+            protein: Number(origExtracted.protein ?? origExtracted.prot ?? found.macros?.protein ?? 0),
+            carbs: Number(found.macros?.carbs ?? 0),
+            fat: Number(found.macros?.fat ?? 0)
+          } : null
         },
         enhanced: found.enhanced ? (() => {
           const enhSecs = buildSectionsFromSource(found.enhanced);
           const enhStepsRaw = extractRawSteps(found.enhanced);
           const enhSteps = (enhStepsRaw.length ? enhStepsRaw : origStepsSnapshot).map(s => typeof s === 'string' ? s.trim() : (s?.text || s?.instruction || s?.step || String(s || '')).trim()).filter(Boolean);
           const enhExt = extractRecipeMacros(found, 'enhanced');
+          const hasEnhMacros = Boolean(enhExt && (enhExt.calories > 0 || enhExt.cal > 0 || found.enhanced.macros?.calories > 0));
           return {
             ingredientSections: JSON.parse(JSON.stringify(enhSecs)),
             ingredients: JSON.parse(JSON.stringify(enhSecs.flatMap(s => s.ingredients || []))),
             methodSteps: [...enhSteps],
             servings: Number(found.enhanced.servings || found.enhanced.serves || found.servings || found.serves || 4) || 4,
-            macros: {
-              calories: Number(enhExt.calories ?? enhExt.cal ?? found.enhanced.macros?.calories ?? 450),
-              protein: Number(enhExt.protein ?? enhExt.prot ?? found.enhanced.macros?.protein ?? 28),
-              carbs: Number(found.enhanced.macros?.carbs ?? 40),
-              fat: Number(found.enhanced.macros?.fat ?? 16)
-            }
+            macros: hasEnhMacros ? {
+              calories: Number(enhExt.calories ?? enhExt.cal ?? found.enhanced.macros?.calories ?? 0),
+              protein: Number(enhExt.protein ?? enhExt.prot ?? found.enhanced.macros?.protein ?? 0),
+              carbs: Number(found.enhanced.macros?.carbs ?? 0),
+              fat: Number(found.enhanced.macros?.fat ?? 0)
+            } : null
           };
         })() : null
       };
@@ -402,7 +405,7 @@ export function loadNextRecipeFromQueue() {
     methodRaw: methodRawText,
     ingredientSections: next.ingredientSections || [{ sectionTitle: 'Main Ingredients', ingredients: next.ingredients || [] }],
     methodSteps: parsedSteps,
-    macros: next.macros || { calories: 450, protein: 28, carbs: 40, fat: 16 },
+    macros: next.macros || null,
     enhanced: next.enhanced || null
   };
   stashActiveVariantSnapshot();

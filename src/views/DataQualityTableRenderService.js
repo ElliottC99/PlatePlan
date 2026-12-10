@@ -13,10 +13,8 @@ import {
 } from '../services/DataQualityScanner.js';
 import { saveRootItem as saveIngredient } from '../services/PantryTaxonomyService.js';
 import { savePreferencesWithAutoPrune } from '../services/HouseholdRepository.js';
-import { openMacroDriftPreviewModal } from '../components/data-quality/MacroDriftPreviewModal.js';
 import { openServingsMealTypeReviewModal } from '../components/data-quality/ServingsMealTypeReviewModalUI.js';
 import { openSubtypeOrphanResolverModal } from '../components/data-quality/SubtypeOrphanResolverModal.js';
-import { openMealPlanSyncWarningModal } from '../components/data-quality/MealPlanSyncWarningModal.js';
 import { openMergeIngredientsModal } from '../components/data-quality/MergeIngredientsModal.js';
 import { openRecipeAuditModal } from '../components/recipe/RecipeAuditModal.js';
 import { openUnlinkedSweeperModal, scanUnlinkedRecipeIngredients } from '../components/data-quality/UnlinkedSweeperUI.js';
@@ -78,10 +76,6 @@ function initDataQualityEvents(container) {
     const action = btn.dataset.actionDq;
 
     // Top action bar triggers
-    if (action === 'open-macro-recalibrate') {
-      openMacroDriftPreviewModal();
-      return;
-    }
     if (action === 'open-servings-mealtype-review') {
       openServingsMealTypeReviewModal(btn.dataset.recipeId || null);
       return;
@@ -164,29 +158,6 @@ function initDataQualityEvents(container) {
       }
       return;
     }
-    if (action === 'inspect-macro') {
-      const recipeId = btn.dataset.recipeId;
-      openMacroDriftPreviewModal([recipeId]);
-      return;
-    }
-    if (action === 'recalibrate-all-macros') {
-      openMacroDriftPreviewModal();
-      return;
-    }
-    if (action === 'sync-plan') {
-      const { day, meal, recipeId, recipeName, nodeCal, nodeProt, tempCal, tempProt } = btn.dataset;
-      openMealPlanSyncWarningModal({
-        dayKey: day,
-        mealKey: meal,
-        recipeId,
-        recipeName,
-        nodeCal: Number(nodeCal),
-        nodeProt: Number(nodeProt),
-        tempCal: Number(tempCal),
-        tempProt: Number(tempProt)
-      });
-      return;
-    }
     if (action === 'add-density') {
       const ingId = btn.dataset.ingId;
       const ingName = btn.dataset.ingName;
@@ -248,9 +219,8 @@ export function renderDataQualityView() {
 
   const totalIssues = audit.totalCount || 0;
   const blockers = audit.orphans.length;
-  const gaps = audit.densityMismatch.length + audit.planDesync.length;
-  const advisories = audit.macroDrift.length;
-  const healthScore = Math.max(0, Math.min(100, Math.round(100 - (blockers * 4 + gaps * 1 + advisories * 0.3))));
+  const gaps = audit.densityMismatch.length;
+  const healthScore = Math.max(0, Math.min(100, Math.round(100 - (blockers * 4 + gaps * 1))));
   const isHealthy = totalIssues === 0;
   let unlinkedRecipeCount = 0;
   try {
@@ -317,9 +287,6 @@ export function renderDataQualityView() {
 
         <!-- Guided Resolution Action Ribbon -->
         <div style="display:flex; gap:8px; flex-wrap:wrap; padding-top:12px; border-top:1px solid var(--border,#e7e5e4);">
-          <button type="button" class="btn sm" data-action-dq="open-macro-recalibrate" style="font-weight:600; background:#3b82f6; color:#fff; ${audit.macroDrift.length === 0 ? 'opacity:0.55; cursor:default;' : ''}">
-            📉 Macro Recalibration (${audit.macroDrift.length}${audit.macroDrift.length === 0 ? ' ✓' : ''})
-          </button>
           <button type="button" class="btn sm" data-action-dq="open-servings-mealtype-review" style="font-weight:600; background:#d97706; color:#fff; ${servingsMealTypeIssues.length === 0 ? 'opacity:0.65;' : ''}">
             🍽️ Servings &amp; Meal-Type Review (${servingsMealTypeIssues.length}${servingsMealTypeIssues.length === 0 ? ' ✓' : ''})
           </button>
@@ -426,46 +393,6 @@ export function renderDataQualityView() {
                 data-product-id="${escapeAttr(item.productId || '')}"
                 data-orphan-type="${escapeAttr(item.type || '')}"
                 style="background:var(--primary,#4f46e5); color:#fff; font-weight:600;">Resolve Links</button>
-            </div>
-          </div>
-        `)}
-
-        <!-- 3. RECIPE MACRO DRIFT CARD -->
-        ${renderAuditCard('Recipe Macro Drift Anomaly', '📉', audit.macroDrift, (item) => `
-          <div style="padding:12px 14px; background:var(--surface2); border:1px solid var(--border,#e7e5e4); border-radius:10px; display:flex; align-items:center; justify-content:space-between; gap:12px;">
-            <div style="min-width:0;">
-              <strong style="font-size:13.5px; color:var(--text);">${escapeHtml(item.recipeName)}</strong>
-              <div style="font-size:12px; color:var(--text2,#78716c); margin-top:3px;">${escapeHtml(item.message)}</div>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center; flex-shrink:0;">
-              <button type="button" class="btn sm ghost dq-action-btn" data-action-dq="inspect-macro" data-recipe-id="${escapeAttr(item.recipeId)}" style="font-weight:600;">Review Diff</button>
-            </div>
-          </div>
-        `, audit.macroDrift.length > 0 ? `
-          <button type="button" class="btn sm primary dq-action-btn" data-action-dq="recalibrate-all-macros" style="font-weight:700; background:var(--system-blue); color:#fff;">
-            ⚡ Recalibrate All (${audit.macroDrift.length})
-          </button>
-        ` : '')}
-
-        <!-- 4. ACTIVE MEAL PLAN DESYNC CARD -->
-        ${renderAuditCard('Active Week Meal Plan Desync', '📅', audit.planDesync, (item) => `
-          <div style="padding:12px 14px; background:var(--surface2); border:1px solid var(--border,#e7e5e4); border-radius:10px; display:flex; align-items:center; justify-content:space-between; gap:12px;">
-            <div style="min-width:0;">
-              <strong style="font-size:13.5px; color:var(--text);">${escapeHtml(item.recipeName)} (Day ${escapeHtml(item.dayKey)} · ${escapeHtml(item.mealKey)})</strong>
-              <div style="font-size:12px; color:var(--text2,#78716c); margin-top:3px;">${escapeHtml(item.message)}</div>
-            </div>
-            <div style="display:flex; gap:6px; flex-shrink:0;">
-              <button type="button" class="btn sm primary dq-action-btn" 
-                data-action-dq="sync-plan"
-                data-day="${escapeAttr(item.dayKey)}" 
-                data-meal="${escapeAttr(item.mealKey)}" 
-                data-recipe-id="${escapeAttr(item.recipeId)}"
-                data-recipe-name="${escapeAttr(item.recipeName)}"
-                data-node-cal="${escapeAttr(item.nodeCal)}"
-                data-node-prot="${escapeAttr(item.nodeProt)}"
-                data-temp-cal="${escapeAttr(item.tempCal)}"
-                data-temp-prot="${escapeAttr(item.tempProt)}"
-                style="background:var(--primary,#4f46e5); color:#fff; font-weight:600;">Sync Active Slot</button>
             </div>
           </div>
         `)}

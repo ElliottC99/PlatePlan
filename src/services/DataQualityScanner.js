@@ -224,85 +224,8 @@ export function runAudit(state = {}) {
 
   const volumeUnits = ['ml', 'l', 'tbsp', 'tsp', 'cup', 'teaspoon', 'tablespoon', 'liquid', 'fl oz'];
 
-  // 1. Recipe Macro Drift (> 2% diff between stored and calculated macros)
-  recipes.forEach(r => {
-    const dynamic = calculateRecipeDynamicMacros(r, ingredients, products);
-    if (!dynamic || !dynamic.perServing) return;
-
-    const storedCal = Number(r.macros?.calories ?? r.calories ?? r.cal ?? 0);
-    const storedProt = Number(r.macros?.protein ?? r.protein ?? r.prot ?? 0);
-    const storedCarb = Number(r.macros?.carbs ?? r.carbs ?? r.carb ?? 0);
-    const storedFat = Number(r.macros?.fat ?? r.fat ?? 0);
-
-    const calcCal = dynamic.perServing.cal;
-    const calcProt = dynamic.perServing.prot;
-    const calcCarb = dynamic.perServing.carb;
-    const calcFat = dynamic.perServing.fat;
-
-    const calDiff = Math.abs(storedCal - calcCal) / Math.max(1, calcCal);
-    const protDiff = Math.abs(storedProt - calcProt) / Math.max(1, calcProt);
-    const carbDiff = Math.abs(storedCarb - calcCarb) / Math.max(1, calcCarb);
-    const fatDiff = Math.abs(storedFat - calcFat) / Math.max(1, calcFat);
-
-    if (calDiff > 0.02 || protDiff > 0.02 || carbDiff > 0.02 || fatDiff > 0.02) {
-      const driftedParts = [];
-      if (calDiff > 0.02) driftedParts.push(`Calories: ${Math.round(storedCal)} vs ${Math.round(calcCal)} kcal (${(calDiff * 100).toFixed(1)}%)`);
-      if (protDiff > 0.02) driftedParts.push(`Protein: ${storedProt.toFixed(1)}g vs ${calcProt.toFixed(1)}g (${(protDiff * 100).toFixed(1)}%)`);
-      if (carbDiff > 0.02) driftedParts.push(`Carbs: ${storedCarb.toFixed(1)}g vs ${calcCarb.toFixed(1)}g (${(carbDiff * 100).toFixed(1)}%)`);
-      if (fatDiff > 0.02) driftedParts.push(`Fat: ${storedFat.toFixed(1)}g vs ${calcFat.toFixed(1)}g (${(fatDiff * 100).toFixed(1)}%)`);
-
-      results.macroDrift.push({
-        key: `drift:recipe:${r.id}`,
-        recipeId: r.id,
-        recipeName: r.name || r.title || 'Untitled Recipe',
-        stored: { cal: storedCal, prot: storedProt, carb: storedCarb, fat: storedFat },
-        calculated: { cal: calcCal, prot: calcProt, carb: calcCarb, fat: calcFat },
-        message: `Stored macros differ from active ingredient defaults: ${driftedParts.join(' · ')}`,
-        severity: 'advisory'
-      });
-    }
-  });
-
-  // 2. Active Meal Plan Desync
-  if (currentPlan && currentPlan.slots) {
-    Object.keys(currentPlan.slots).forEach(dayKey => {
-      const dayObj = currentPlan.slots[dayKey];
-      if (!dayObj || typeof dayObj !== 'object') return;
-
-      Object.keys(dayObj).forEach(mealKey => {
-        const node = dayObj[mealKey];
-        if (!node || typeof node !== 'object' || node.isSkipped) return;
-
-        const rId = node.recipeId || node.id;
-        if (!rId) return;
-
-        const template = recipes.find(r => String(r.id) === String(rId));
-        if (template) {
-          const nodeCal = node.cal ?? node.calories ?? node.macros?.calories ?? node.macros?.cal;
-          const nodeProt = node.prot ?? node.protein ?? node.macros?.protein ?? node.macros?.prot;
-
-          const tempCal = template.cal ?? template.calories ?? template.macros?.calories ?? template.macros?.cal ?? 0;
-          const tempProt = template.prot ?? template.protein ?? template.macros?.protein ?? template.macros?.prot ?? 0;
-
-          if (nodeCal !== undefined && (Math.abs(nodeCal - tempCal) > 1 || Math.abs((nodeProt ?? 0) - tempProt) > 0.5)) {
-            results.planDesync.push({
-              key: `desync:plan:${dayKey}:${mealKey}:${rId}`,
-              dayKey,
-              mealKey,
-              recipeId: rId,
-              recipeName: template.name || template.title || 'Unnamed Recipe',
-              nodeCal,
-              nodeProt,
-              tempCal,
-              tempProt,
-              message: `Active slot for "${template.name || template.title}" on Day ${dayKey} has outdated macros (${Math.round(nodeCal)} kcal vs current template ${Math.round(tempCal)} kcal).`,
-              severity: 'advisory'
-            });
-          }
-        }
-      });
-    });
-  }
+  // 1 & 2. Recipe Macro Drift and Active Meal Plan Desync retired (Section 2):
+  // All live screens solve macros dynamically via RecipeProductSolver; stored macro snapshots are not audited.
 
   // 3. Incomplete Macro Specifications (Retired: Subsumed under Pantry Items Lacking Store Products)
   // Effective macros are derived from Auto-Default Products; items without products are handled by unmappedItems.

@@ -122,7 +122,7 @@ function checkPlanKept(plan, label) {
   assert.equal(plan.slots[2].dinnerE.recipeId, 'r3', `${label}: day 2 dinner kept`);
   assert.deepEqual(plan.shoppingAtHome, { 'ing:tofu': true }, `${label}: at-home tick kept`);
   assert.equal(plan.substitutions['ing:rice'].productId, 'p9', `${label}: swap kept`);
-  assert.deepEqual(plan.productSelections, { 'ing:rice': 'p9' }, `${label}: product selection kept`);
+  assert.equal('productSelections' in plan, false, `${label}: vestigial productSelections omitted`);
   assert.deepEqual(plan.eatenMeals, { '2026-11-02:dinner:e': true }, `${label}: eaten tick kept`);
 }
 
@@ -210,7 +210,7 @@ function checkPlanKept(plan, label) {
   assert.equal(planWrites[0].data.slots[1].dinnerE.recipeId, 'r1', 'the other days are written unchanged');
   assert.deepEqual(planWrites[0].data.shoppingAtHome, { 'ing:tofu': true }, 'the at-home tick is kept');
   assert.equal(planWrites[0].data.substitutions['ing:rice'].productId, 'p9', 'the product swap is kept');
-  assert.deepEqual(planWrites[0].data.productSelections, { 'ing:rice': 'p9' }, 'the product selection is kept');
+  assert.equal('productSelections' in planWrites[0].data, false, 'vestigial productSelections is omitted');
   assert.deepEqual(planWrites[0].data.eatenMeals, { '2026-11-02:dinner:e': true }, 'the eaten tick is kept');
   const afterShared = await reload();
   assert.equal(afterShared.slots[2].dinnerE.recipeId, 'r9', 'the shared swap survives a reload');

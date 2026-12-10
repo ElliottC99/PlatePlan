@@ -298,7 +298,7 @@ export function bindStep01Events(modalWrap, { renderWizardModal, showWizardNotic
               })),
               instructions: rec.instructions || rec.methodSteps || [],
               method: rec.instructions || rec.methodSteps || [],
-              macros: rec.macros || { calories: 450, protein: 28, carbs: 40, fat: 16 },
+              macros: rec.macros || null,
               createdAt: existingMatch?.createdAt || new Date().toISOString()
             };
             if (existingMatch?.enhanced) {

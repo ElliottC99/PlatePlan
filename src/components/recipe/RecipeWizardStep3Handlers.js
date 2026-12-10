@@ -664,7 +664,7 @@ export function bindStep3Events(modalWrap, { renderWizardModal, showWizardNotice
               ingredients: JSON.parse(JSON.stringify(enhancedPayload.ingredients || [])),
               methodSteps: normalizeMethodSteps(enhancedPayload, baseRec),
               servings: enhancedPayload.servings || enhancedPayload.serves || baseRec.servings || 4,
-              macros: { ...(enhancedPayload.macros || baseRec.macros || { calories: 500, protein: 35, carbs: 42, fat: 16 }) }
+              macros: (enhancedPayload.macros || baseRec.macros) ? { ...(enhancedPayload.macros || baseRec.macros) } : null
             };
           }
           switchWizardVariant('enhanced');
