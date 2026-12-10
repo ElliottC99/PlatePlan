@@ -169,8 +169,8 @@ export function initVaultDelegation() {
         window.openEnhancedRecipeActions(ds.recipeId);
       }
     } else if (action === 'open-fit-details' && ds.recipeId) {
-      if (typeof window.openVaultFitDetails === 'function') {
-        window.openVaultFitDetails(actionEl, ds.recipeId, ds.variant || 'original', ds.person || 'e');
+      if (typeof window.openRecipePreview === 'function') {
+        window.openRecipePreview(ds.recipeId, ds.variant || 'original');
       }
     } else if (action === 'toggle-favourites-filter') {
       if (typeof window.toggleVaultFavouritesFilter === 'function') {

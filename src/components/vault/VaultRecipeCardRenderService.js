@@ -21,10 +21,10 @@ export function renderFitBlock({ showE, showC, portions, recipeId, variant, fitT
   const v = escapeAttr(variant);
 
   if (showE) {
-    parts.push(`<button type="button" class="fit-detail-button" data-action="open-fit-details" data-recipe-id="${rId}" data-variant="${v}" data-person="e">Elliott ${escapeHtml(portions.e || '')}</button>`);
+    parts.push(`<button type="button" class="fit-detail-button" data-action="view-recipe" data-recipe-id="${rId}" data-variant="${v}" data-person="e">Elliott ${escapeHtml(portions.e || '')}</button>`);
   }
   if (showC) {
-    parts.push(`<button type="button" class="fit-detail-button" data-action="open-fit-details" data-recipe-id="${rId}" data-variant="${v}" data-person="c">Chloe ${escapeHtml(portions.c || '')}</button>`);
+    parts.push(`<button type="button" class="fit-detail-button" data-action="view-recipe" data-recipe-id="${rId}" data-variant="${v}" data-person="c">Chloe ${escapeHtml(portions.c || '')}</button>`);
   }
 
   return `<div class="recipe-fit">${parts.join('')} ${fitTagHtml}</div>`;
