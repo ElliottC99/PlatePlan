@@ -71,7 +71,7 @@ export function renderFitScoreBadge(fitScoreOrRecipe, mealTypeOrOptions = 'all',
     || Number.isNaN(fitResult.score);
 
   if (isActuallyMissing) {
-    return `<span class="pp-fit-badge pp-fit-neutral" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--badge-neutral-bg);color:var(--badge-neutral-text);border:1px solid var(--badge-neutral-border)" title="${escapeHtml(fitResult?.error || 'Missing Calorie/Protein Data')}">⚪ --</span>`;
+    return `<span class="pp-fit-badge pp-fit-neutral" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--badge-neutral-bg);color:var(--badge-neutral-text);border:1px solid var(--badge-neutral-border)" title="${escapeHtml(fitResult?.error || 'Unmapped ingredients — link in Data Quality or Recipe Wizard')}">— kcal · Needs mapping</span>`;
   }
 
   const score = Math.round(Number(fitResult.score) || 0);

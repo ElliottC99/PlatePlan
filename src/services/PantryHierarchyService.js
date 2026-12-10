@@ -104,29 +104,62 @@ export function compareProductsByStrategy(a, b, criterion = 'highest_protein_per
 }
 
 /**
+ * Derives a product's effective category from its linked Root Item hierarchy
+ * so stale denormalized `product.category` fields never drift from taxonomy.
+ * Falls back to `product.category || product.cat || 'General'` only when unallocated.
+ */
+export function resolveEffectiveProductCategory(product, ingredientsOrMap = []) {
+  if (!product || typeof product !== 'object') return 'General';
+  let rootItem = null;
+  const ingId = product.ingredientId || product.groupId || null;
+  const subId = product.subtypeId || product.subTypeId || null;
+
+  if (ingredientsOrMap instanceof Map) {
+    if (ingId != null) rootItem = ingredientsOrMap.get(String(ingId)) || null;
+    if (!rootItem && subId != null) {
+      for (const ing of ingredientsOrMap.values()) {
+        if (Array.isArray(ing?.subtypes) && ing.subtypes.some(s => String(s.id) === String(subId))) {
+          rootItem = ing;
+          break;
+        }
+      }
+    }
+  } else if (Array.isArray(ingredientsOrMap)) {
+    if (ingId != null) {
+      rootItem = ingredientsOrMap.find(i => i && String(i.id) === String(ingId)) || null;
+    }
+    if (!rootItem && subId != null) {
+      rootItem = ingredientsOrMap.find(i => Array.isArray(i?.subtypes) && i.subtypes.some(s => String(s.id) === String(subId))) || null;
+    }
+  }
+
+  return rootItem?.category || rootItem?.cat || product.category || product.cat || 'General';
+}
+
+/**
  * Resolves the default product for an ingredient or subtype using specific sorting strategies.
  */
 export function resolveDefaultProduct(item, products = []) {
   if (!item) return null;
   const list = Array.isArray(products) ? products : Object.values(products || {});
 
-  // 1. If ingredient explicitly specifies defaultProductId, that product is the designated default
-  if (item.defaultProductId) {
-    const matched = list.find(p => String(p.id) === String(item.defaultProductId));
-    if (matched) return { ...matched, isAutoDefault: true };
-  }
-
-  // 2. Candidate pool for this ingredient or subtype
+  // 1. Candidate pool for this ingredient or subtype (ranked dynamically by active strategy)
   const linked = list.filter(p =>
     String(p.ingredientId) === String(item.id) ||
     String(p.subtypeId) === String(item.id) ||
     String(p.groupId) === String(item.id)
   );
+  if (linked.length === 0 && item.defaultProductId) {
+    const legacyMatched = list.find(p => String(p.id) === String(item.defaultProductId));
+    if (legacyMatched) return { ...legacyMatched, isAutoDefault: true };
+  }
   const pool = linked.length > 0 ? linked : list;
 
   if (pool.length > 0) {
     const state = typeof getState === 'function' ? getState() : {};
-    const criterion = state?.settings?.autoDefaultStrategy
+    const criterion = state?.preferences?.autoDefaultStrategy
+      || state?.preferences?.autoDefaultCriterion
+      || state?.settings?.autoDefaultStrategy
       || state?.settings?.autoDefaultCriterion
       || state?.userPrefs?.autoDefaultStrategy
       || state?.userPrefs?.autoDefaultCriterion

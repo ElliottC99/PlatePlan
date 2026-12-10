@@ -16,10 +16,64 @@ import { tokenizeSearchQuery, matchesSearchQuery } from '../../utils/searchUtils
 let modalOverlay = null;
 let currentFilter = 'all';
 let currentSearch = '';
+let currentViewMode = 'recipe'; // 'recipe' | 'phrase'
 let targetRecipeFilter = null;
 let currentPage = 1;
 const PAGE_SIZE = 20;
 let activeAuditSearchInstances = [];
+
+export function groupAuditIssuesByPhrase(issues = []) {
+  const groups = new Map();
+  (issues || []).forEach(issue => {
+    const rawPhrase = String(issue.itemName || 'Unnamed Ingredient').trim();
+    const norm = rawPhrase.toLowerCase();
+    if (!groups.has(norm)) {
+      groups.set(norm, {
+        id: `phrase_${groups.size}`,
+        phrase: rawPhrase,
+        normalizedPhrase: norm,
+        issues: [],
+        recipeNames: [],
+        suggestedMatch: issue.suggestedMatch || null
+      });
+    }
+    const g = groups.get(norm);
+    g.issues.push(issue);
+    if (issue.recipeName && !g.recipeNames.includes(issue.recipeName)) {
+      g.recipeNames.push(issue.recipeName);
+    }
+    if (!g.suggestedMatch && issue.suggestedMatch) {
+      g.suggestedMatch = issue.suggestedMatch;
+    }
+  });
+  return Array.from(groups.values()).sort((a, b) => b.issues.length - a.issues.length || a.phrase.localeCompare(b.phrase));
+}
+
+function renderPhraseGroupCard(group) {
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const recipePreview = group.recipeNames.slice(0, 4).join(', ') + (group.recipeNames.length > 4 ? ` +${group.recipeNames.length - 4} more` : '');
+  const suggestedId = group.suggestedMatch?.ingredientId || '';
+  const suggestedSubId = group.suggestedMatch?.subtypeId || '';
+  return `
+    <div class="ram-issue-card" style="position:relative; padding:14px 16px; background:var(--surface,#fff); border:1px solid var(--border,#e2e8f0); border-radius:12px; display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+        <div>
+          <strong style="font-size:14px; color:var(--text,#1c1917);">"${esc(group.phrase)}"</strong>
+          <span style="margin-left:8px; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--badge-amber-bg, #fef3c7); color:var(--badge-amber-text, #92400e);">
+            ${group.issues.length} occurrence${group.issues.length === 1 ? '' : 's'}
+          </span>
+          <div style="font-size:12px; color:var(--text2,#64748b); margin-top:4px;">Recipes: ${esc(recipePreview || 'Unknown')}</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <div id="ram-phrase-mount-${esc(group.id)}" class="ram-search-mount" data-phrase-group-id="${esc(group.id)}" data-selected-id="${esc(suggestedId)}" data-selected-sub-id="${esc(suggestedSubId)}" style="flex:1; min-width:220px;"></div>
+        <button type="button" class="btn sm primary ram-phrase-link-btn" data-phrase-group-id="${esc(group.id)}" style="background:var(--tint-color); color:#fff; font-weight:700; padding:7px 14px; border-radius:8px; cursor:pointer; white-space:nowrap;">
+          Map All (${group.issues.length})
+        </button>
+      </div>
+    </div>
+  `;
+}
 
 function renderModalContent() {
   if (!modalOverlay) return;
@@ -41,14 +95,16 @@ function renderModalContent() {
     return true;
   });
 
-  const totalFiltered = filteredIssues.length;
+  const phraseGroups = currentViewMode === 'phrase' ? groupAuditIssuesByPhrase(filteredIssues) : [];
+  const totalFiltered = currentViewMode === 'phrase' ? phraseGroups.length : filteredIssues.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
   if (currentPage < 1) currentPage = 1;
 
   const startIndex = (currentPage - 1) * PAGE_SIZE;
   const endIndex = Math.min(startIndex + PAGE_SIZE, totalFiltered);
-  const pagedIssues = filteredIssues.slice(startIndex, endIndex);
+  const pagedIssues = currentViewMode === 'recipe' ? filteredIssues.slice(startIndex, endIndex) : [];
+  const pagedPhraseGroups = currentViewMode === 'phrase' ? phraseGroups.slice(startIndex, endIndex) : [];
   const confidentCount = issues.filter(i => i.suggestedMatch && i.suggestedMatch.score >= 0.7).length;
 
   const countBadge = (type, count, label) => `
@@ -101,29 +157,39 @@ function renderModalContent() {
       </div>
 
       <!-- Search & Filters -->
-      <div style="padding:10px 24px; background:var(--surface2,#f8fafc); border-bottom:1px solid var(--border,#e2e8f0); display:flex; gap:12px; align-items:center;">
-        <div style="position:relative; flex:1;">
+      <div style="padding:10px 24px; background:var(--surface2,#f8fafc); border-bottom:1px solid var(--border,#e2e8f0); display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+        <div style="display:inline-flex; background:var(--tertiary-system-grouped-bg); border-radius:8px; padding:2px; gap:2px;">
+          <button type="button" class="ram-mode-btn" data-mode="recipe" style="border:none; cursor:pointer; padding:5px 10px; border-radius:6px; font-size:12px; font-weight:700; background:${currentViewMode === 'recipe' ? 'var(--tint-color)' : 'transparent'}; color:${currentViewMode === 'recipe' ? '#fff' : 'var(--secondary-label)'};">📖 By Recipe</button>
+          <button type="button" class="ram-mode-btn" data-mode="phrase" style="border:none; cursor:pointer; padding:5px 10px; border-radius:6px; font-size:12px; font-weight:700; background:${currentViewMode === 'phrase' ? 'var(--tint-color)' : 'transparent'}; color:${currentViewMode === 'phrase' ? '#fff' : 'var(--secondary-label)'};">🧹 By Phrase</button>
+        </div>
+        <div style="position:relative; flex:1; min-width:180px;">
           <input type="search" id="ram-search-input" name="recipe_audit_search" aria-label="Search recipes or ingredients" placeholder="Filter by recipe name or ingredient text..." value="${String(currentSearch || '').replace(/"/g, '&quot;')}" style="width:100%; padding:7px 12px; font-size:12.5px; border:1px solid var(--border,#cbd5e1); border-radius:8px; outline:none; box-sizing:border-box; background:var(--secondary-system-grouped-bg); color:var(--label);" />
         </div>
         <div style="font-size:12px; color:var(--text2,#64748b); white-space:nowrap;">
-          Showing <strong>${totalFiltered === 0 ? 0 : startIndex + 1}–${endIndex}</strong> of ${totalFiltered} (${summary.totalIssues} total)
+          Showing <strong>${totalFiltered === 0 ? 0 : startIndex + 1}–${endIndex}</strong> of ${totalFiltered} ${currentViewMode === 'phrase' ? 'phrases' : `(${summary.totalIssues} total)`}
         </div>
       </div>
 
       ${confidentCount === 0 && summary.totalIssues > 0 ? `
         <div style="margin:10px 24px 0 24px; padding:10px 14px; background:var(--badge-green-bg); border:1px solid var(--badge-green-border); border-radius:8px; font-size:12px; color:var(--badge-green-text); display:flex; align-items:center; gap:8px;">
           <span style="font-size:14px;">✨</span>
-          <span><strong>291 confident matches auto-fixed!</strong> The remaining ${summary.totalIssues} item(s) have low match confidence (< 70%) or custom recipe strings and require manual selection below.</span>
+          <span>The remaining ${summary.totalIssues} item(s) have low match confidence (&lt; 70%) or custom recipe strings and require manual selection below.</span>
         </div>
       ` : ''}
 
       <!-- Issues Table (Paginated to 20 for lightning performance) -->
       <div style="flex:1; overflow-y:auto; padding:16px 24px; box-sizing:border-box;">
-        ${pagedIssues.length === 0 ? renderEmptyState(summary.totalIssues === 0) : `
-          <div style="display:flex; flex-direction:column; gap:12px;">
-            ${pagedIssues.map(issue => renderIssueCard(issue, ingredients)).join('')}
-          </div>
-        `}
+        ${currentViewMode === 'phrase'
+          ? (pagedPhraseGroups.length === 0 ? renderEmptyState(summary.totalIssues === 0) : `
+              <div style="display:flex; flex-direction:column; gap:12px;">
+                ${pagedPhraseGroups.map(group => renderPhraseGroupCard(group)).join('')}
+              </div>
+            `)
+          : (pagedIssues.length === 0 ? renderEmptyState(summary.totalIssues === 0) : `
+              <div style="display:flex; flex-direction:column; gap:12px;">
+                ${pagedIssues.map(issue => renderIssueCard(issue, ingredients)).join('')}
+              </div>
+            `)}
       </div>
 
       <!-- Footer with Pagination -->
@@ -144,19 +210,33 @@ function renderModalContent() {
     </div>
   `;
 
-  bindModalEvents(issues, totalPages, ingredients, categories);
+  bindModalEvents(issues, totalPages, ingredients, categories, pagedPhraseGroups);
 }
 
-function bindModalEvents(issues = [], totalPages = 1, ingredients = [], categories = []) {
+function bindModalEvents(issues = [], totalPages = 1, ingredients = [], categories = [], phraseGroups = []) {
   if (!modalOverlay) return;
 
-  // Mount searchable autocomplete inputs on each issue card
+  // View mode toggle (By Recipe / By Phrase)
+  modalOverlay.querySelectorAll('.ram-mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextMode = btn.dataset.mode === 'phrase' ? 'phrase' : 'recipe';
+      if (nextMode !== currentViewMode) {
+        currentViewMode = nextMode;
+        currentPage = 1;
+        renderModalContent();
+      }
+    });
+  });
+
+  // Mount searchable autocomplete inputs on each issue or phrase-group card
   modalOverlay.querySelectorAll('.ram-search-mount').forEach(mountEl => {
     const issueId = mountEl.dataset.issueId;
-    const issue = issues.find(i => String(i.id) === String(issueId));
-    if (!issue) return;
+    const phraseGroupId = mountEl.dataset.phraseGroupId;
+    const issue = issueId ? issues.find(i => String(i.id) === String(issueId)) : null;
+    const phraseGroup = phraseGroupId ? phraseGroups.find(g => String(g.id) === String(phraseGroupId)) : null;
+    if (!issue && !phraseGroup) return;
 
-    const suggested = issue.suggestedMatch;
+    const suggested = (issue || phraseGroup).suggestedMatch;
     let initialLabel = '';
     let initialId = mountEl.dataset.selectedId || '';
     let initialSubId = mountEl.dataset.selectedSubId || '';
@@ -361,6 +441,54 @@ function bindModalEvents(issues = [], totalPages = 1, ingredients = [], categori
         btn.textContent = '⚡ Auto-Fix Confident Matches';
       }
     }
+  });
+
+  // Grouped Phrase "Map All" buttons
+  modalOverlay.querySelectorAll('.ram-phrase-link-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const groupId = btn.dataset.phraseGroupId;
+      const group = phraseGroups.find(g => String(g.id) === String(groupId));
+      if (!group || !group.issues.length) return;
+      const mountEl = modalOverlay.querySelector(`#ram-phrase-mount-${groupId}`);
+      const newIngredientId = mountEl?.dataset?.selectedId;
+      const newSubtypeId = mountEl?.dataset?.selectedSubId || null;
+      if (!newIngredientId) {
+        window.showPlatePlanToast?.('Please search and select a Master Catalog entry to link.', 'warning');
+        return;
+      }
+      const parentIng = ingredients.find(i => String(i.id) === String(newIngredientId));
+      const subObj = newSubtypeId && parentIng?.subtypes ? parentIng.subtypes.find(s => String(s.id) === String(newSubtypeId)) : null;
+      const newIngredientName = String(newIngredientId).startsWith('cat:')
+        ? String(newIngredientId).replace(/^cat:/, '')
+        : (parentIng?.name || group.phrase);
+      const newSubtypeName = subObj?.name || null;
+
+      btn.disabled = true;
+      btn.textContent = 'Mapping...';
+      try {
+        const fixes = group.issues.map(i => ({
+          recipeId: i.recipeId,
+          itemIndex: i.itemIndex,
+          itemName: i.itemName,
+          originalIngredientId: i.currentIngredientId,
+          originalSubtypeId: i.currentSubtypeId,
+          newIngredientId,
+          newSubtypeId,
+          newIngredientName,
+          newSubtypeName,
+          qty: null,
+          unit: null
+        }));
+        const res = await batchRelinkRecipeMappings(fixes);
+        window.showPlatePlanToast?.(`Mapped "${group.phrase}" across ${res.modifiedCount || group.recipeNames.length} recipe(s)!`, 'success');
+        renderModalContent();
+      } catch (err) {
+        console.error('[RecipeAuditModal] Phrase batch relink error:', err);
+        window.showPlatePlanToast?.('Failed to map phrase across recipes.', 'error');
+        btn.disabled = false;
+        btn.textContent = `Map All (${group.issues.length})`;
+      }
+    });
   });
 
   // Individual Save & Fix buttons

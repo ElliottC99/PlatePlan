@@ -732,7 +732,7 @@ export function parseSingleRecipeText(block, ingredientsBank = []) {
     ingredients: ingredientSections.flatMap(s => s.ingredients),
     instructions: methodSteps,
     methodSteps,
-    macros: { calories: 450, protein: 28, carbs: 40, fat: 16 }
+    macros: null
   };
 }
 

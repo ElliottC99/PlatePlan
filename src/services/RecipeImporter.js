@@ -181,7 +181,7 @@ export function importRecipeFromHtml(htmlOrText, sourceUrl = '') {
       ingredientSections: first.ingredientSections || [{ sectionTitle: 'Main Ingredients', ingredients: first.ingredients }],
       ingredients: first.ingredients,
       instructions: first.instructions || first.methodSteps || [],
-      macros: first.macros || { calories: 450, protein: 28, carbs: 40, fat: 16 },
+      macros: first.macros || null,
       createdAt: new Date().toISOString()
     };
   }

@@ -126,7 +126,7 @@ assert.deepStrictEqual(swapPayload.substitutions, {
   'evt1:ing1': { productId: 'prod-9', productName: 'Brand B Oil', brand: 'B', price: 2.5, timestamp: 1782000000000 },
   ing2: 'prod-7'
 }, 'Swaps survive stripPlanPayload, without extra or malformed fields');
-assert.deepStrictEqual(swapPayload.productSelections, { ing1: 'prod-9' }, 'Product selections survive, malformed ones dropped');
+assert.equal('productSelections' in swapPayload, false, 'Vestigial productSelections dropped by stripPlanPayload');
 assert.deepStrictEqual(stripPlanPayload({ slots: {} }).substitutions, {}, 'A plan without swaps saves an empty map');
 console.log('✅ Product swaps survive the plan save a tick triggers');
 

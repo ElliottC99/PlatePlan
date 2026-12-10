@@ -314,17 +314,37 @@ if (typeof window !== 'undefined') {
       openSlotConfigurator(ctx.day, ctx.meal, Boolean(isSplit));
     },
     handleFitScoreMinChange(val) {
-      if (!getState()) return;
-      if (!getState().prefs) getState().prefs = {};
-      getState().prefs.minFitScore = parseInt(val, 10) || 0;
-      if (typeof window.saveState === 'function') window.saveState();
+      const state = getState();
+      if (!state) return;
+      const curPrefs = state.preferences || {};
+      const updatedPrefs = {
+        ...curPrefs,
+        mealPlanSettings: {
+          ...(curPrefs.mealPlanSettings || {}),
+          minFitScore: parseInt(val, 10) || 0
+        }
+      };
+      setPreferences(updatedPrefs);
+      Promise.resolve(savePreferences(updatedPrefs)).catch(err =>
+        console.warn('[PlannerSkeletonGridUI] Failed saving minFitScore:', err)
+      );
       if (typeof window.renderPlannerWizard === 'function') window.renderPlannerWizard();
     },
     handleFitScoreMaxChange(val) {
-      if (!getState()) return;
-      if (!getState().prefs) getState().prefs = {};
-      getState().prefs.maxFitScore = parseInt(val, 10) || 100;
-      if (typeof window.saveState === 'function') window.saveState();
+      const state = getState();
+      if (!state) return;
+      const curPrefs = state.preferences || {};
+      const updatedPrefs = {
+        ...curPrefs,
+        mealPlanSettings: {
+          ...(curPrefs.mealPlanSettings || {}),
+          maxFitScore: parseInt(val, 10) || 100
+        }
+      };
+      setPreferences(updatedPrefs);
+      Promise.resolve(savePreferences(updatedPrefs)).catch(err =>
+        console.warn('[PlannerSkeletonGridUI] Failed saving maxFitScore:', err)
+      );
       if (typeof window.renderPlannerWizard === 'function') window.renderPlannerWizard();
     },
     filterSlotConfigRecipes(query, person = 'both') {

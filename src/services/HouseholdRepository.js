@@ -68,34 +68,17 @@ import { stripPlanPayload } from '../models/MealPlannerModel.js';
 
 async function dismissAdvisoryInDb(issueKey) {
   if (!isDbAvailable()) return false;
+  const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
+  const unionVal = (typeof window !== 'undefined' && window.firebase && window.firebase.firestore && window.firebase.firestore.FieldValue)
+    ? window.firebase.firestore.FieldValue.arrayUnion(issueKey)
+    : [issueKey];
   try {
-    const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
-    const rootRef = db.collection('households').doc(HOUSEHOLD_ID);
-
-    let unionVal;
-    if (typeof window !== 'undefined' && window.firebase && window.firebase.firestore && window.firebase.firestore.FieldValue) {
-      unionVal = window.firebase.firestore.FieldValue.arrayUnion(issueKey);
-    } else {
-      unionVal = [issueKey];
-    }
-
-    await Promise.all([
-      prefRef.update({ dismissedQualityAdvisories: unionVal }),
-      rootRef.update({ dismissedQualityAdvisories: unionVal })
-    ]);
+    await prefRef.update({ dismissedQualityAdvisories: unionVal });
     return true;
   } catch (err) {
     console.warn('[HouseholdRepository] Error in dismissAdvisoryInDb update, trying set with merge:', err);
     try {
-      const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
-      const rootRef = db.collection('households').doc(HOUSEHOLD_ID);
-      const unionVal = (typeof window !== 'undefined' && window.firebase && window.firebase.firestore && window.firebase.firestore.FieldValue)
-        ? window.firebase.firestore.FieldValue.arrayUnion(issueKey)
-        : [issueKey];
-      await Promise.all([
-        prefRef.set({ dismissedQualityAdvisories: unionVal }, { merge: true }),
-        rootRef.set({ dismissedQualityAdvisories: unionVal }, { merge: true })
-      ]);
+      await prefRef.set({ dismissedQualityAdvisories: unionVal }, { merge: true });
       return true;
     } catch (e) {
       console.error('[HouseholdRepository] Failed fallback set for dismissAdvisoryInDb:', e);

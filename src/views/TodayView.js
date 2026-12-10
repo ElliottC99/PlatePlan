@@ -6,7 +6,7 @@
  */
 
 import { subscribe, setCurrentPlan } from '../store/store.js';
-import { getState } from '../store/coreState.js';
+import { getState, resolveHouseholdProfileTargets } from '../store/coreState.js';
 import {
   getPlatePlanLocalToday,
   formatTodayDateLabel,
@@ -163,29 +163,23 @@ export function computeTodayNutritionSummary(dayPlan = {}, plan = null, stateObj
     }
   });
 
-  const profiles = state.preferences?.profiles || state.userPrefs?.profiles || state.prefs?.profiles || {};
-  const nutTargets = state.preferences?.nutritionTargets || state.userPrefs?.nutritionTargets || {};
-  const legacyPrefs = state.userPrefs || state.preferences || state.prefs || {};
-
-  const eProfile = profiles.elliott || profiles.e || {};
-  const cProfile = profiles.chloe || profiles.c || {};
-  const eNut = nutTargets.elliott || {};
-  const cNut = nutTargets.chloe || {};
-
+  const resolvedTargets = resolveHouseholdProfileTargets(state.preferences || state.userPrefs || {});
   const targets = {
     elliott: {
-      calories: Number(eProfile.dailyKcal ?? eNut.dailyKcal ?? eNut.calories ?? legacyPrefs.elliottCal ?? 2100) || 2100,
-      protein: Number(eProfile.dailyProtein ?? eNut.dailyProtein ?? eNut.protein ?? legacyPrefs.elliottProt ?? 140) || 140
+      calories: resolvedTargets.elliott.dailyKcal,
+      protein: resolvedTargets.elliott.dailyProtein,
+      configured: resolvedTargets.elliott.configured
     },
     chloe: {
-      calories: Number(cProfile.dailyKcal ?? cNut.dailyKcal ?? cNut.calories ?? legacyPrefs.chloeCal ?? 1650) || 1650,
-      protein: Number(cProfile.dailyProtein ?? cNut.dailyProtein ?? cNut.protein ?? legacyPrefs.chloeProt ?? 105) || 105
+      calories: resolvedTargets.chloe.dailyKcal,
+      protein: resolvedTargets.chloe.dailyProtein,
+      configured: resolvedTargets.chloe.configured
     }
   };
 
   const profileNames = {
-    elliott: eProfile.name || 'Elliott',
-    chloe: cProfile.name || 'Chloe'
+    elliott: resolvedTargets.elliott.name || 'Elliott',
+    chloe: resolvedTargets.chloe.name || 'Chloe'
   };
 
   return { totals, targets, profileNames };

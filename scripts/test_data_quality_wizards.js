@@ -235,12 +235,9 @@ console.log('\n--- Test 4: Recipe Macro Drift Calculation & Auto-Recalibration -
     products: mockProducts
   });
 
-  assert.strictEqual(audit.macroDrift.length, 1, 'Must detect recipe macro drift > 2%');
-  assert.strictEqual(audit.macroDrift[0].recipeId, 'r_drifted');
-  assert.strictEqual(audit.macroDrift[0].stored.cal, 500);
-  assert.strictEqual(audit.macroDrift[0].calculated.cal, 240);
+  assert.strictEqual(audit.macroDrift.length, 0, 'macroDrift is retired (live solver is SSOT)');
 
-  // Test Auto-Recalibration for high calorie drift
+  // Test Auto-Recalibration helper still works if invoked directly
   const recalResult = autoRecalibrateRecipeDrift(driftedRecipe, mockIngredients, mockProducts);
   assert(recalResult.updated, 'autoRecalibrateRecipeDrift must update drifted recipe');
   assert.strictEqual(driftedRecipe.macros.calories, 240, 'Recalibrated calories must equal calculated 240 kcal');
@@ -267,14 +264,13 @@ console.log('\n--- Test 4: Recipe Macro Drift Calculation & Auto-Recalibration -
     ingredients: mockIngredients,
     products: mockProducts
   });
-  assert.strictEqual(auditProt.macroDrift.length, 1, 'Must detect macro drift even when calories match but protein drifted');
-  assert(auditProt.macroDrift[0].message.includes('Protein:'), 'Audit message must clearly indicate protein drifted');
+  assert.strictEqual(auditProt.macroDrift.length, 0, 'macroDrift is retired');
 
   const recalProt = autoRecalibrateRecipeDrift(proteinDriftedRecipe, mockIngredients, mockProducts);
   assert(recalProt.updated, 'autoRecalibrateRecipeDrift must update when protein drifted even if calories match');
   assert.strictEqual(proteinDriftedRecipe.macros.protein, 28, 'Protein must be updated to 28g');
 
-  console.log('✅ Test 4 Passed: Macro drift detected and auto-recalibrated accurately across all macros.');
+  console.log('✅ Test 4 Passed: macroDrift retired from audit while autoRecalibrate helper remains intact.');
 }
 
 // --- Test 5: UI Card Markup with data-action-dq Attributes ---
@@ -341,6 +337,39 @@ console.log('\n--- Test 7: Category Mapping & Audit Issue Counting ---');
   assert.strictEqual(auditReport.issues.length, 1, 'Only completely unlinked items without category or ingredient link should be flagged');
   assert.strictEqual(auditReport.issues[0].itemName, 'Pears');
   console.log('✅ Test 7 Passed: Category-level ingredient links recognized and audit count matches.');
+}
+
+// --- Test 8: Productless Root Items, Productless Sub-Types, and Broken Links in Active Recipes ---
+console.log('\n--- Test 8: Productless & Broken Recipe Ingredient Links ---');
+{
+  const audit = runAudit({
+    ingredients: [
+      { id: 'ing_chipotle', name: 'Chipotle Paste', category: 'Sauces & Pastes', subtypes: [] },
+      { id: 'ing_ketchup', name: 'Ketchup', category: 'Condiments', subtypes: [{ id: 'sub_mush', name: 'Mushroom Ketchup' }] },
+      { id: 'ing_water', name: 'Water', category: 'Pantry', isVerifiedZero: true, subtypes: [] }
+    ],
+    products: [],
+    recipes: [
+      {
+        id: 'rec_bowl',
+        name: 'Chipotle Burrito Bowl',
+        ingredients: [
+          { name: 'Chipotle Paste', ingredientId: 'ing_chipotle' },
+          { name: 'Mushroom Ketchup', ingredientId: 'ing_ketchup', subtypeId: 'sub_mush' },
+          { name: 'Mystery Spice', ingredientId: 'ing_deleted_999' },
+          { name: 'Water', ingredientId: 'ing_water' }
+        ]
+      }
+    ]
+  });
+
+  const reasons = audit.unmappedItems.map(i => [i.ingredientName, i.reason]);
+  assert.deepStrictEqual(reasons, [
+    ['Chipotle Paste', 'no-product'],
+    ['Mushroom Ketchup', 'no-product'],
+    ['Mystery Spice', 'broken-link']
+  ], 'Expected productless Root Item, productless Sub-Type, and broken link to be flagged while verified-zero Water is skipped');
+  console.log('✅ Test 8 Passed: Productless Root Items, productless Sub-Types, and broken links are flagged in Data Quality.');
 }
 
 console.log('\n=== ALL DATA QUALITY TESTS PASSED SUCCESSFULLY! ===');

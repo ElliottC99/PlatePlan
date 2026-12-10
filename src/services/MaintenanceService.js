@@ -499,7 +499,6 @@ export async function sanitizeStoredAliasesAndItemWeights(options = {}) {
     setIngredients(updatedIngredients);
     if (getState()) {
       getState().ingredients = updatedIngredients;
-      getState().rootItems = updatedIngredients;
     }
     if (!isDryRun) {
       try {

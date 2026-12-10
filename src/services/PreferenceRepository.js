@@ -11,13 +11,31 @@ export function whitelistPreferences(preferences) {
   if (!preferences || typeof preferences !== 'object') return {};
   const whitelisted = {};
   const allowedKeys = [
-    'nutritionTargets', 'profiles', 'fitScoreParams', 'settings', 'theme', 'mealPlanSettings', 'activeView', 'userPrefs', 'dismissedQualityAdvisories', 'dismissedAdvisories', 'dismissed_advisories', 'reviewedRecipeMetadata', 'swapPreferences', 'autoDefaultStrategy', 'autoDefaultCriterion', 'productPriority', 'autoMappingStrategy', 'gridTemplates', 'updatedAt'
+    'nutritionTargets', 'profiles', 'fitScoreParams', 'settings', 'mealPlanSettings', 'activeView',
+    'dismissedQualityAdvisories', 'dismissedAdvisories', 'dismissed_advisories',
+    'reviewedRecipeMetadata', 'swapPreferences',
+    'autoDefaultStrategy', 'autoDefaultCriterion', 'productPriority', 'autoMappingStrategy',
+    'gridTemplates', 'favouriteVariantIds', 'exclusions',
+    'diet', 'glutenFree', 'dairyFree', 'nutFree',
+    'macroTargets', 'fallbackProducts', 'updatedAt'
   ];
-  Object.keys(preferences).forEach(key => {
+  const source = { ...preferences };
+  if (!Array.isArray(source.favouriteVariantIds) && Array.isArray(source.favoriteVariantIds)) {
+    source.favouriteVariantIds = source.favoriteVariantIds;
+  }
+  Object.keys(source).forEach(key => {
     if (!allowedKeys.includes(key)) return;
-    const val = preferences[key];
-    const valSizeBytes = new Blob([JSON.stringify(val)]).size;
-    const maxKeyBytes = key === 'gridTemplates' ? 102400 : (key === 'reviewedRecipeMetadata' ? 51200 : 10240);
+    let val = source[key];
+    if (val === undefined) return;
+    if (key === 'settings' && val && typeof val === 'object') {
+      const { theme: _localOnlyTheme, ...cloudSettings } = val;
+      val = cloudSettings;
+    }
+    const serialized = JSON.stringify(val);
+    if (serialized === undefined) return;
+    const valSizeBytes = new Blob([serialized]).size;
+    const maxKeyBytes = key === 'gridTemplates' ? 102400
+      : (key === 'reviewedRecipeMetadata' || key === 'favouriteVariantIds' ? 51200 : 10240);
     if (valSizeBytes > maxKeyBytes) return;
     whitelisted[key] = val;
   });
@@ -171,7 +189,7 @@ export async function savePreferencesWithAutoPrune(preferences) {
   if (Array.isArray(preferences.dismissedQualityAdvisories)) {
     preferences.dismissedQualityAdvisories = preferences.dismissedQualityAdvisories.slice(-20);
   }
-  const whitelistedPrefs = whitelistPreferences(preferences);
+  const whitelistedPrefs = whitelistPreferences({ ...preferences, updatedAt: new Date().toISOString() });
   const safePrefs = enforcePayloadSafetyValve(whitelistedPrefs);
   if (typeof window !== 'undefined' && window.Store && typeof window.Store.setState === 'function') {
     window.Store.setState({ preferences: safePrefs, userPrefs: safePrefs });
@@ -184,13 +202,8 @@ export async function savePreferencesWithAutoPrune(preferences) {
   let finalSize = 0;
   if (isDbAvailable()) {
     const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
-    const rootRef = db.collection('households').doc(HOUSEHOLD_ID);
-    const rootPayload = enforcePayloadSafetyValve({ preferences: safePrefs, updatedAt: new Date().toISOString() });
-    finalSize = new Blob([JSON.stringify(rootPayload)]).size;
-    await Promise.all([
-      prefRef.set(safePrefs, { merge: true }),
-      rootRef.set(rootPayload, { merge: true })
-    ]);
+    finalSize = new Blob([JSON.stringify(safePrefs)]).size;
+    await prefRef.set(safePrefs, { merge: true });
   }
   return { byteSize: finalSize, preferences: safePrefs };
 }
@@ -219,19 +232,26 @@ export async function getHouseholdData() {
     const rootData = rootSnap && rootSnap.exists ? rootSnap.data() : {};
     const taxonomyData = taxonomySnap && taxonomySnap.exists ? taxonomySnap.data() : {};
     const prefData = prefSnap && prefSnap.exists ? prefSnap.data() : {};
-    return {
-      ...(rootData || {}),
-      ...(taxonomyData || {}),
-      ...(prefData || {}),
-      userPrefs: {
-        ...(rootData.userPrefs || {}),
-        ...(prefData.userPrefs || {})
-      },
-      settings: {
-        ...(rootData.settings || {}),
-        ...(prefData.settings || {})
-      }
+    // One-way cold-boot fallback: legacy rootData / rootData.preferences / nested userPrefs fill only fields absent on prefData.
+    const mergedSettings = {
+      ...(rootData.settings || {}),
+      ...(rootData.preferences?.settings || {}),
+      ...(prefData.settings || {})
     };
+    delete mergedSettings.theme;
+    const merged = {
+      ...(rootData || {}),
+      ...(rootData.preferences || {}),
+      ...(rootData.userPrefs || {}),
+      ...(taxonomyData || {}),
+      ...(prefData.userPrefs || {}),
+      ...(prefData || {}),
+      settings: mergedSettings
+    };
+    delete merged.theme;
+    delete merged.preferences;
+    delete merged.userPrefs;
+    return merged;
   } catch (err) {
     console.warn('[PreferenceRepository] Error fetching household data:', err);
     return null;
@@ -280,20 +300,13 @@ export function getHouseholdSwapPreferences() {
 export async function clearReviewedRecipeMetadataInDb() {
   if (!isDbAvailable()) return false;
   const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
-  const rootRef = db.collection('households').doc(HOUSEHOLD_ID);
   const ts = new Date().toISOString();
   try {
-    await Promise.all([
-      prefRef.update({ reviewedRecipeMetadata: {}, updatedAt: ts }),
-      rootRef.update({ 'preferences.reviewedRecipeMetadata': {}, updatedAt: ts })
-    ]);
+    await prefRef.update({ reviewedRecipeMetadata: {}, updatedAt: ts });
     return true;
   } catch (err) {
     try {
-      await Promise.all([
-        prefRef.set({ reviewedRecipeMetadata: {}, updatedAt: ts }, { mergeFields: ['reviewedRecipeMetadata', 'updatedAt'] }),
-        rootRef.set({ preferences: { reviewedRecipeMetadata: {} }, updatedAt: ts }, { mergeFields: ['preferences.reviewedRecipeMetadata', 'updatedAt'] })
-      ]);
+      await prefRef.set({ reviewedRecipeMetadata: {}, updatedAt: ts }, { mergeFields: ['reviewedRecipeMetadata', 'updatedAt'] });
       return true;
     } catch (fallbackErr) {
       console.warn('[PreferenceRepository] clearReviewedRecipeMetadataInDb failed:', fallbackErr);

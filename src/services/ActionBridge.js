@@ -360,16 +360,6 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
-  if (normalizedAction === 'manual-recalibrate-defaults') {
-    window.handleManualRecalibrateDefaults?.();
-    return true;
-  }
-
-  if (normalizedAction === 'manual-recalibrate-recipe-macros') {
-    window.handleManualRecalibrateRecipeMacros?.();
-    return true;
-  }
-
   if (normalizedAction === 'add-exclusion') {
     window.handleAddExclusionFromInput?.();
     return true;
@@ -538,48 +528,13 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
-  if (normalizedAction === 'close-macro-drift-preview-modal') {
-    window.closeMacroDriftPreviewModal?.();
-    return true;
-  }
-
   if (normalizedAction === 'close-subtype-orphan-resolver-modal') {
     window.closeSubtypeOrphanResolverModal?.();
     return true;
   }
 
-  if (normalizedAction === 'close-meal-plan-sync-warning-modal') {
-    window.closeMealPlanSyncWarningModal?.();
-    return true;
-  }
-
   if (normalizedAction === 'close-merge-ingredients-modal') {
     window.closeMergeIngredientsModal?.();
-    return true;
-  }
-
-  if (normalizedAction === 'close-resolve-unlinked-modal') {
-    window.closeResolveUnlinkedModal?.();
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-tesco-import') {
-    window.submitResolveTescoImport?.();
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-new-product') {
-    window.submitResolveNewProduct?.();
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-remap-target') {
-    window.submitResolveRemapTarget?.(ds.ingredientId || '', ds.subtypeId || '');
-    return true;
-  }
-
-  if (normalizedAction === 'submit-resolve-link-existing') {
-    window.submitResolveLinkExisting?.(ds.productId || '');
     return true;
   }
 

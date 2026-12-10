@@ -69,14 +69,14 @@ export function renderMacroBreakdownCrossbar(recipe, variant = 'original', optio
     portionScaled: true
   }) : null;
 
-  const eMealTargetKcal = Math.round(fitResult?.details?.elliott?.kcalTarget || 735);
-  const cMealTargetKcal = Math.round(fitResult?.details?.chloe?.kcalTarget || 578);
-  const eMealTargetProt = Math.round(fitResult?.details?.elliott?.proteinTarget || 49);
-  const cMealTargetProt = Math.round(fitResult?.details?.chloe?.proteinTarget || 37);
+  const eMealTargetKcal = Math.round(fitResult?.details?.elliott?.kcalTarget || 0);
+  const cMealTargetKcal = Math.round(fitResult?.details?.chloe?.kcalTarget || 0);
+  const eMealTargetProt = Math.round(fitResult?.details?.elliott?.proteinTarget || 0);
+  const cMealTargetProt = Math.round(fitResult?.details?.chloe?.proteinTarget || 0);
 
   const totalKcalBudget = eMealTargetKcal + cMealTargetKcal;
-  const eShare = totalKcalBudget > 0 ? (eMealTargetKcal / totalKcalBudget) : 0.59;
-  const cShare = totalKcalBudget > 0 ? (cMealTargetKcal / totalKcalBudget) : 0.41;
+  const eShare = totalKcalBudget > 0 ? (eMealTargetKcal / totalKcalBudget) : 0.5;
+  const cShare = totalKcalBudget > 0 ? (cMealTargetKcal / totalKcalBudget) : 0.5;
   const eSharePct = Math.round(eShare * 100);
   const cSharePct = Math.round(cShare * 100);
 

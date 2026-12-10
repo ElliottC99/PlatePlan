@@ -11,6 +11,8 @@ import {
   calculateBatchMacros
 } from '../../services/RecipeEnhancementService.js';
 import { calculateMealFitScore } from '../../utils/fitScoreCalculator.js';
+import { solveOptimalRecipeProducts } from '../../services/RecipeProductSolver.js';
+import { matchesSearchQuery } from '../../utils/searchUtils.js';
 import { saveHouseholdSwapPreference } from '../../services/HouseholdRepository.js';
 import { getState } from '../../store/store.js';
 
@@ -86,70 +88,107 @@ export function buildLiveEnhancedRecipe(route, originalRecipe) {
     }
   });
 
-  // Apply active swaps
-  activeAdjs.filter(a => a.type === 'swap').forEach(sAdj => {
+  // Apply active swaps (both custom taxonomy swaps and inline optional swaps) in a single pass before renaming
+  activeAdjs.filter(a => a.type === 'swap' || a.selectedSwap).forEach(sAdj => {
     const targetName = String(sAdj.ingredientName || '').toLowerCase().trim();
     const item = workingIngredients.find(i => String(i.name || '').toLowerCase().trim() === targetName);
-    if (item) {
-      item.name = sAdj.swapTo;
-      if (sAdj.proposedQty !== undefined) {
-        item.qty = Number(sAdj.proposedQty);
-        item.amount = item.qty;
+    if (!item) return;
+
+    item.name = sAdj.swapTo || sAdj.selectedSwap?.name || sAdj.selectedSwap?.productName || sAdj.selectedSwap?.subtype || item.name;
+    if (sAdj.proposedQty !== undefined) {
+      item.qty = Number(sAdj.proposedQty);
+      item.amount = item.qty;
+    }
+    if (sAdj.unit) item.unit = sAdj.unit;
+    if (sAdj.postTaxonomy) {
+      delete item.productId;
+      delete item.bankId;
+      if (sAdj.isCustom || 'ingredientId' in sAdj.postTaxonomy) {
+        item.ingredientId = sAdj.postTaxonomy.ingredientId || null;
       }
-      if (sAdj.unit) item.unit = sAdj.unit;
-      if (sAdj.postTaxonomy) {
-        if (sAdj.postTaxonomy.productId) item.productId = sAdj.postTaxonomy.productId;
-        if (sAdj.postTaxonomy.productName) item.productName = sAdj.postTaxonomy.productName;
-        if (sAdj.postTaxonomy.ingredientId) item.ingredientId = sAdj.postTaxonomy.ingredientId;
-        if (sAdj.postTaxonomy.subtypeId) item.subtypeId = sAdj.postTaxonomy.subtypeId;
-        if (sAdj.postTaxonomy.subtype) item.subtypeName = sAdj.postTaxonomy.subtype;
-        if (sAdj.postTaxonomy.category) item.category = sAdj.postTaxonomy.category;
+      if (sAdj.isCustom || 'subtypeId' in sAdj.postTaxonomy) {
+        item.subtypeId = sAdj.postTaxonomy.subtypeId || null;
+      }
+      if (sAdj.isCustom || 'subtype' in sAdj.postTaxonomy) {
+        item.subtypeName = sAdj.postTaxonomy.subtype || null;
+      }
+      if (sAdj.isCustom || 'categoryId' in sAdj.postTaxonomy) {
+        item.categoryId = sAdj.postTaxonomy.categoryId || null;
+      }
+      if (sAdj.isCustom || 'isCategoryDefault' in sAdj.postTaxonomy) {
+        item.isCategoryDefault = Boolean(sAdj.postTaxonomy.isCategoryDefault);
+      }
+      if (sAdj.postTaxonomy.category) {
+        item.category = sAdj.postTaxonomy.category;
       }
     }
   });
 
-  // Also handle inline swap selectors if an adjustment has selectedSwap
-  activeAdjs.filter(a => a.selectedSwap).forEach(sAdj => {
-    const targetName = String(sAdj.ingredientName || '').toLowerCase().trim();
-    const item = workingIngredients.find(i => String(i.name || '').toLowerCase().trim() === targetName);
-    if (item && sAdj.selectedSwap) {
-      item.name = sAdj.selectedSwap.productName || sAdj.selectedSwap.subtype || item.name;
-      if (sAdj.proposedQty !== undefined) {
-        item.qty = Number(sAdj.proposedQty);
-        item.amount = item.qty;
-      }
-      if (sAdj.unit) item.unit = sAdj.unit;
-      if (sAdj.postTaxonomy) {
-        if (sAdj.postTaxonomy.productId) item.productId = sAdj.postTaxonomy.productId;
-        if (sAdj.postTaxonomy.productName) item.productName = sAdj.postTaxonomy.productName;
-        if (sAdj.postTaxonomy.ingredientId) item.ingredientId = sAdj.postTaxonomy.ingredientId;
-        if (sAdj.postTaxonomy.subtypeId) item.subtypeId = sAdj.postTaxonomy.subtypeId;
-        if (sAdj.postTaxonomy.subtype) item.subtypeName = sAdj.postTaxonomy.subtype;
-        if (sAdj.postTaxonomy.category) item.category = sAdj.postTaxonomy.category;
-      }
-    }
-  });
-
-  // Calculate true batch macros
+  // Calculate live solver-backed macros (unified with Fit Score badge)
   const state = (typeof getState === 'function' ? getState() : (typeof window !== 'undefined' && window.getState ? window.getState() : {})) || {};
   const products = state.products || [];
   const allIngs = state.rootItems || state.ingredients || [];
-  const macros = calculateBatchMacros(workingIngredients, serves, { products, allIngredients: allIngs });
+  const activePrefs = state.preferences || state.userPrefs || state.settings || {};
+  const targetMeal = route.targets?.mealType || orig.mealSuitability?.[0] || orig.types?.[0] || orig.type || 'dinner';
+
+  const candidateForSolver = {
+    ...orig,
+    enhanced: {
+      ...(orig.enhanced || {}),
+      servings: serves,
+      serves,
+      ingredients: workingIngredients
+    }
+  };
+  const solvedEnh = products.length > 0
+    ? solveOptimalRecipeProducts(candidateForSolver, {
+        variant: 'enhanced',
+        mealType: targetMeal,
+        activeProfile: 'everyone',
+        products,
+        ingredients: allIngs,
+        preferences: activePrefs
+      })
+    : null;
+
+  const fallbackMacros = calculateBatchMacros(workingIngredients, serves, { products, allIngredients: allIngs });
+  const macros = (solvedEnh?.macros?.perServing && solvedEnh.macros.perServing.calories > 0)
+    ? {
+        total: solvedEnh.macros.total || fallbackMacros.total,
+        perServing: {
+          calories: Math.round(solvedEnh.macros.perServing.calories),
+          protein: Math.round(solvedEnh.macros.perServing.protein * 10) / 10,
+          carbs: Math.round((solvedEnh.macros.perServing.carbs || 0) * 10) / 10,
+          fat: Math.round((solvedEnh.macros.perServing.fat || 0) * 10) / 10,
+          cal: Math.round(solvedEnh.macros.perServing.calories),
+          prot: Math.round(solvedEnh.macros.perServing.protein * 10) / 10
+        }
+      }
+    : fallbackMacros;
 
   // Build the enhanced recipe payload using canonical helper
   const livePayload = buildEnhancedRecipePayload(orig, workingIngredients, serves, activeAdjs, macros);
 
   // Calculate live fit score
-  const targetMeal = route.targets?.mealType || orig.mealSuitability?.[0] || orig.types?.[0] || orig.type || 'dinner';
   const liveFit = calculateMealFitScore(livePayload, targetMeal, { variant: 'enhanced' });
   const liveScore = Math.round(Number(liveFit?.score) || 0);
 
   livePayload.fitScore = liveScore;
   livePayload._computedFitScore = liveScore;
 
-  // Compute delta against original recipe baseline
-  const origKcal = Math.round(Number(orig.macros?.calories || orig.calories || orig.nutrition?.cal || 0));
-  const origProt = Math.round(Number(orig.macros?.protein || orig.protein || orig.nutrition?.prot || 0) * 10) / 10;
+  // Compute delta against live-solved original recipe baseline
+  const solvedOrig = products.length > 0
+    ? solveOptimalRecipeProducts(orig, {
+        variant: 'original',
+        mealType: targetMeal,
+        activeProfile: 'everyone',
+        products,
+        ingredients: allIngs,
+        preferences: activePrefs
+      })
+    : null;
+  const origKcal = Math.round(Number(solvedOrig?.macros?.perServing?.calories || orig.macros?.calories || orig.calories || orig.nutrition?.cal || 0));
+  const origProt = Math.round(Number(solvedOrig?.macros?.perServing?.protein || orig.macros?.protein || orig.protein || orig.nutrition?.prot || 0) * 10) / 10;
   const deltaKcalTotal = origKcal > 0 ? (macros.perServing.calories - origKcal) : activeAdjs.reduce((acc, a) => acc + (a.deltaKcal || 0) + (a.swapDeltaKcal || 0), 0);
   const deltaProtTotal = origProt > 0 ? Math.round((macros.perServing.protein - origProt) * 10) / 10 : Math.round(activeAdjs.reduce((acc, a) => acc + (a.deltaProt || 0) + (a.swapDeltaProt || 0), 0) * 10) / 10;
 
@@ -461,13 +500,13 @@ function renderEnhancementModalContent(wrap, plan) {
                 </select>
               </div>
               <div style="flex: 1.5; min-width: 180px; position: relative;">
-                <label style="display: block; font-size: 11px; font-weight: 600; color: var(--text2, #78716c); margin-bottom: 4px;">Substitute With (Pantry Product):</label>
-                <input type="text" id="enh-custom-search-product" placeholder="Search product (defaults ranked first)..." style="width: 100%; padding: 6px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border, #ccc); background: var(--surface, #fff); color: var(--text);" autocomplete="off" />
+                <label style="display: block; font-size: 11px; font-weight: 600; color: var(--text2, #78716c); margin-bottom: 4px;">Substitute With (Category, Root Item, or Sub-type):</label>
+                <input type="text" id="enh-custom-search-product" placeholder="Search category, root item, or sub-type..." style="width: 100%; padding: 6px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border, #ccc); background: var(--surface, #fff); color: var(--text);" autocomplete="off" />
                 <div id="enh-custom-product-dropdown" style="display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 200px; overflow-y: auto; background: var(--surface, #fff); border: 1px solid var(--border, #ddd); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); z-index: 1100; margin-top: 2px;"></div>
               </div>
             </div>
             <div style="font-size: 11px; color: var(--text2, #78716c);">
-              💡 Search any pantry item to add your own custom swap. Products with auto-default set will appear first.
+              💡 Bind custom swaps to any Category, Root Item, or Sub-type — the Fit Score solver picks the best matching product dynamically.
             </div>
           </div>
         </div>
@@ -637,43 +676,98 @@ function renderEnhancementModalContent(wrap, plan) {
     };
   });
 
-  // Wire Custom Product Search Autocomplete
+  // Wire Custom Taxonomy Search Autocomplete (Category, Root Item, or Sub-type — never hardcoded productId)
   const customSearchInput = wrap.querySelector('#enh-custom-search-product');
   const customDropdown = wrap.querySelector('#enh-custom-product-dropdown');
   const sourceIngSelect = wrap.querySelector('#enh-custom-source-ing');
 
   if (customSearchInput && customDropdown) {
     const storeState = getState() || {};
-    const products = storeState.products || [];
+    const allIngredients = storeState.ingredients || storeState.rootItems || [];
+    const categoryNames = Array.from(new Set([
+      ...(Array.isArray(storeState.categories) ? storeState.categories : []),
+      ...allIngredients.map(i => i?.category || i?.cat).filter(Boolean)
+    ])).sort();
 
-    const renderCustomProductDropdown = (query) => {
-      const q = (query || '').toLowerCase().trim();
-      const matched = products
-        .filter(p => {
-          const pName = String(p.name || '').toLowerCase();
-          const pCat = String(p.category || p.cat || '').toLowerCase();
-          const pBrand = String(p.brand || '').toLowerCase();
-          return !q || pName.includes(q) || pCat.includes(q) || pBrand.includes(q);
-        })
-        .sort((a, b) => (b.isAutoDefault ? 1 : 0) - (a.isAutoDefault ? 1 : 0))
-        .slice(0, 15);
+    const taxonomyEntries = [];
+    allIngredients.forEach(ing => {
+      if (!ing || !ing.id) return;
+      const catName = ing.category || ing.cat || 'Pantry';
+      taxonomyEntries.push({
+        key: `root:${ing.id}`,
+        kind: 'root',
+        badge: 'Root Item',
+        name: ing.name || 'Unnamed',
+        subtitle: catName,
+        searchBlob: `${ing.name || ''} ${catName} ${(ing.aliases || []).join(' ')}`,
+        postTaxonomy: {
+          ingredientId: ing.id,
+          subtypeId: null,
+          subtype: null,
+          category: catName,
+          categoryId: null,
+          isCategoryDefault: false
+        }
+      });
+      (ing.subtypes || []).forEach(sub => {
+        if (!sub || !sub.id) return;
+        taxonomyEntries.push({
+          key: `sub:${sub.id}`,
+          kind: 'subtype',
+          badge: 'Sub-type',
+          name: `${ing.name} — ${sub.name}`,
+          subtitle: catName,
+          searchBlob: `${ing.name || ''} ${sub.name || ''} ${catName} ${(sub.aliases || []).join(' ')}`,
+          postTaxonomy: {
+            ingredientId: ing.id,
+            subtypeId: sub.id,
+            subtype: sub.name,
+            category: catName,
+            categoryId: null,
+            isCategoryDefault: false
+          }
+        });
+      });
+    });
+    categoryNames.forEach(catName => {
+      taxonomyEntries.push({
+        key: `cat:${catName}`,
+        kind: 'category',
+        badge: 'Category',
+        name: catName,
+        subtitle: 'Any best-fit product in category',
+        searchBlob: catName,
+        postTaxonomy: {
+          ingredientId: null,
+          subtypeId: null,
+          subtype: null,
+          category: catName,
+          categoryId: catName,
+          isCategoryDefault: true
+        }
+      });
+    });
+
+    const renderCustomTaxonomyDropdown = (query) => {
+      const q = (query || '').trim();
+      const matched = taxonomyEntries
+        .filter(entry => !q || matchesSearchQuery(q, entry.searchBlob))
+        .slice(0, 18);
 
       if (!matched.length) {
-        customDropdown.innerHTML = `<div style="padding:10px;font-size:12px;color:var(--text2,#78716c);text-align:center;">No matching products found.</div>`;
+        customDropdown.innerHTML = `<div style="padding:10px;font-size:12px;color:var(--text2,#78716c);text-align:center;">No matching categories, root items, or sub-types found.</div>`;
         customDropdown.style.display = 'block';
         return;
       }
 
-      customDropdown.innerHTML = matched.map(p => {
-        const autoBadge = p.isAutoDefault ? `<span class="badge" style="background:#10b981;color:#fff;font-size:9.5px;padding:1px 4px;border-radius:4px;margin-left:4px;">Default</span>` : '';
+      customDropdown.innerHTML = matched.map(entry => {
+        const badgeBg = entry.kind === 'subtype' ? '#4f46e5' : (entry.kind === 'root' ? '#10b981' : '#d97706');
         return `
-          <div class="enh-custom-prod-opt" data-prod-id="${escapeHtml(p.id)}" style="padding:7px 10px;font-size:12px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.04);display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <div class="enh-custom-prod-opt" data-tax-key="${escapeAttr(entry.key)}" style="padding:7px 10px;font-size:12px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.04);display:flex;align-items:center;justify-content:space-between;gap:6px;">
             <div>
-              <strong style="color:var(--text,#1c1917);">${escapeHtml(p.name)}</strong>${autoBadge}
-              <div style="font-size:10.5px;color:var(--text2,#78716c);">${escapeHtml(p.category || p.cat || 'Pantry')}</div>
-            </div>
-            <div style="font-size:11px;font-weight:600;color:var(--text2,#78716c);white-space:nowrap;">
-              ${p.cal || p.kcal ? `${p.cal || p.kcal} kcal` : ''} ${p.prot || p.protein ? `| ${p.prot || p.protein}g P` : ''}
+              <strong style="color:var(--text,#1c1917);">${escapeHtml(entry.name)}</strong>
+              <span class="badge" style="background:${badgeBg};color:#fff;font-size:9.5px;padding:1px 5px;border-radius:4px;margin-left:5px;">${escapeHtml(entry.badge)}</span>
+              <div style="font-size:10.5px;color:var(--text2,#78716c);">${escapeHtml(entry.subtitle)}</div>
             </div>
           </div>
         `;
@@ -682,9 +776,9 @@ function renderEnhancementModalContent(wrap, plan) {
 
       customDropdown.querySelectorAll('.enh-custom-prod-opt').forEach(opt => {
         opt.onclick = () => {
-          const prodId = opt.getAttribute('data-prod-id');
-          const p = products.find(x => String(x.id) === String(prodId));
-          if (!p) return;
+          const taxKey = opt.getAttribute('data-tax-key');
+          const entry = taxonomyEntries.find(e => e.key === taxKey);
+          if (!entry) return;
 
           const selectedOption = sourceIngSelect?.selectedOptions?.[0];
           const sourceName = sourceIngSelect?.value || 'Ingredient';
@@ -697,21 +791,16 @@ function renderEnhancementModalContent(wrap, plan) {
             active: true,
             isCustom: true,
             ingredientName: sourceName,
-            swapTo: p.name,
+            swapTo: entry.name,
             selectedSwap: {
-              productId: p.id,
-              productName: p.name,
-              category: p.category || p.cat || 'Pantry'
+              ...entry.postTaxonomy,
+              name: entry.name
             },
             proposedQty: sourceQty,
             unit: sourceUnit,
-            postTaxonomy: {
-              productId: p.id,
-              productName: p.name,
-              category: p.category || p.cat || 'Pantry'
-            },
-            label: `Custom Swap: ${sourceName} ➔ ${p.name}`,
-            detail: `Substitute ${sourceQty}${sourceUnit} of ${sourceName} with ${p.name}`
+            postTaxonomy: { ...entry.postTaxonomy },
+            label: `Custom Swap (${entry.badge}): ${sourceName} ➔ ${entry.name}`,
+            detail: `Substitute ${sourceQty}${sourceUnit} of ${sourceName} with ${entry.name}`
           };
 
           if (!activeRoute.adjustments) activeRoute.adjustments = [];
@@ -724,8 +813,8 @@ function renderEnhancementModalContent(wrap, plan) {
       });
     };
 
-    customSearchInput.onfocus = () => renderCustomProductDropdown(customSearchInput.value);
-    customSearchInput.oninput = () => renderCustomProductDropdown(customSearchInput.value);
+    customSearchInput.onfocus = () => renderCustomTaxonomyDropdown(customSearchInput.value);
+    customSearchInput.oninput = () => renderCustomTaxonomyDropdown(customSearchInput.value);
   }
 
   // Wire Apply Button (strictly builds payload from active adjustments)
@@ -737,12 +826,15 @@ function renderEnhancementModalContent(wrap, plan) {
       const chosenSwaps = (activeRoute.adjustments || []).filter(a => a.selectedSwap && a.active !== false);
       chosenSwaps.forEach(a => {
         const ingKey = String(a.ingredientName || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '_');
+        if (!ingKey) return;
         const swapData = {
-          originalName: a.ingredientName,
-          preferredProductId: a.selectedSwap.productId,
-          preferredSubtype: a.selectedSwap.subtype,
-          preferredProductName: a.selectedSwap.productName,
-          preferredRootItem: a.selectedSwap.rootItem
+          originalName: a.ingredientName || '',
+          ...(a.selectedSwap.ingredientId ? { preferredIngredientId: a.selectedSwap.ingredientId } : {}),
+          ...(a.selectedSwap.subtypeId ? { preferredSubtypeId: a.selectedSwap.subtypeId } : {}),
+          ...(a.selectedSwap.subtype ? { preferredSubtype: a.selectedSwap.subtype } : {}),
+          ...(a.selectedSwap.categoryId ? { preferredCategoryId: a.selectedSwap.categoryId } : {}),
+          ...(a.selectedSwap.category ? { preferredCategory: a.selectedSwap.category } : {}),
+          ...(a.selectedSwap.name || a.selectedSwap.productName ? { preferredName: a.selectedSwap.name || a.selectedSwap.productName } : {})
         };
         saveHouseholdSwapPreference(ingKey, swapData).catch(err => {
           console.warn('[RecipeEnhancement] Failed to save swap preference:', err);

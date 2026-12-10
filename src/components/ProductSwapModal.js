@@ -217,7 +217,6 @@ export async function executeSwapInState(targetItem, newProduct, ctx = {}) {
     ...(updatedPlan.shoppingAtHome || {})
   };
   updatedPlan.substitutions = updatedPlan.substitutions || {};
-  updatedPlan.productSelections = updatedPlan.productSelections || {};
   const subPayload = { productId: newProduct.id, productName: newProduct.name, brand: newProduct.brand || '', price: newProduct.price || 0, timestamp: Date.now() };
 
   const eventId = ctx?.cookingEventId || ctx?.instanceId || ctx?.prepEventId || null;
@@ -238,14 +237,12 @@ export async function executeSwapInState(targetItem, newProduct, ctx = {}) {
     eventIdsToWrite.forEach(evId => {
       scopedKeys.forEach(k => {
         updatedPlan.substitutions[`${evId}:${k}`] = subPayload;
-        updatedPlan.productSelections[`${evId}:${k}`] = newProduct.id;
       });
     });
   } else {
-    // Global swap: write unscoped keys AND overwrite matching pre-frozen event-scoped keys so they never shadow the swap
+    // Global swap: write unscoped keys AND matching event-scoped keys
     candidateKeys.forEach(k => {
       updatedPlan.substitutions[k] = subPayload;
-      updatedPlan.productSelections[k] = newProduct.id;
     });
     const allEventIds = Array.from(new Set(
       breakdowns.flatMap(b => [b.cookingEventId, b.slotEventId].filter(Boolean)).map(String)
@@ -253,18 +250,7 @@ export async function executeSwapInState(targetItem, newProduct, ctx = {}) {
     allEventIds.forEach(evId => {
       candidateKeys.forEach(k => {
         updatedPlan.substitutions[`${evId}:${k}`] = subPayload;
-        updatedPlan.productSelections[`${evId}:${k}`] = newProduct.id;
       });
-    });
-    const keySet = new Set(candidateKeys);
-    Object.keys(updatedPlan.productSelections).forEach(existingKey => {
-      const colonIdx = existingKey.indexOf(':');
-      if (colonIdx > 0) {
-        const suffix = existingKey.slice(colonIdx + 1);
-        if (keySet.has(suffix)) {
-          updatedPlan.productSelections[existingKey] = newProduct.id;
-        }
-      }
     });
   }
 

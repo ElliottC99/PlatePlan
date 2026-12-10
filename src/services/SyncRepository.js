@@ -50,28 +50,35 @@ export async function executeSubcollectionMigration() {
   }
 }
 export async function cleanPreferencesBloat() {
-  const rootDocRef = db.collection('households').doc(HOUSEHOLD_ID);
-  const snap = await rootDocRef.get();
-  if (!snap.exists) return { success: false, error: 'Root document not found' };
-  const rootData = snap.data() || {};
-  const preferences = rootData.preferences || {};
+  const prefRef = db.collection('households').doc(HOUSEHOLD_ID).collection('settings').doc('preferences');
+  const snap = await prefRef.get();
+  if (!snap.exists) return { success: false, error: 'Preferences document not found' };
+  const preferences = snap.data() || {};
+  let mutated = false;
 
   const deepClean = (obj) => {
     if (!obj || typeof obj !== 'object') return;
-    delete obj.cachedSnapshots;
-    delete obj.historyCache;
-    delete obj.mealHistorySnapshots;
-    delete obj.planHistory;
-    delete obj.ingredientGroups;
-    delete obj.ingredientFamilies;
+    const bloatKeys = ['cachedSnapshots', 'historyCache', 'mealHistorySnapshots', 'planHistory', 'ingredientGroups', 'ingredientFamilies'];
+    bloatKeys.forEach(k => {
+      if (k in obj) {
+        delete obj[k];
+        mutated = true;
+      }
+    });
     Object.keys(obj).forEach(key => {
-      if (/cache|snapshot|log/i.test(key)) delete obj[key];
-      else if (obj[key] && typeof obj[key] === 'object') deepClean(obj[key]);
+      if (/cache|snapshot|log/i.test(key)) {
+        delete obj[key];
+        mutated = true;
+      } else if (obj[key] && typeof obj[key] === 'object') {
+        deepClean(obj[key]);
+      }
     });
   };
 
   deepClean(preferences);
-  
-  await rootDocRef.update({ preferences, updatedAt: new Date().toISOString() });
-  return { success: true };
+  if (!mutated) return { success: true, cleaned: false };
+
+  preferences.updatedAt = new Date().toISOString();
+  await prefRef.set(preferences, { merge: false });
+  return { success: true, cleaned: true };
 }

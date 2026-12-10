@@ -61,10 +61,10 @@ export function swapPlanRecipe(dayIndex, mealType, newRecipeId) {
   const recipe = recipes.find(r => r.id === newRecipeId);
   if (!recipe) return;
 
-  const cal = Number(recipe.macros?.calories || recipe.calories || 450);
-  const prot = Number(recipe.macros?.protein || recipe.protein || 25);
-  const carbs = Number(recipe.macros?.carbs || recipe.carbs || 45);
-  const fat = Number(recipe.macros?.fat || recipe.fat || 15);
+  const cal = Number(recipe.macros?.calories || recipe.calories || 0);
+  const prot = Number(recipe.macros?.protein || recipe.protein || 0);
+  const carbs = Number(recipe.macros?.carbs || recipe.carbs || 0);
+  const fat = Number(recipe.macros?.fat || recipe.fat || 0);
 
   updatePlanMeal(dayIndex, mealIdx, {
     recipeId: recipe.id,

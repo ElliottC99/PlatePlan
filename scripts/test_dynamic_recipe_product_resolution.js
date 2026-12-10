@@ -68,11 +68,11 @@ const testProducts = [
 setIngredients(testIngredients);
 setProducts(testProducts);
 
-// 1. Test Sub-Type Resolution: Explicit sub.defaultProductId wins
+// 1. Test Sub-Type Resolution: Ranks dynamically by active strategy (highest_protein_per_kcal: Cathedral 26/415 > Tesco 25/410)
 const lineSubtype = { name: 'Mature Cheddar', subtypeId: 'sub_mature', ingredientId: 'ing_cheddar' };
 const resSubtype = resolveDynamicProductForIngredient(lineSubtype, { products: testProducts, ingredients: testIngredients });
 assert.ok(resSubtype, 'Sub-type binding must resolve to a product');
-assert.equal(resSubtype.id, 'prod_mature_tesco', 'Resolves to sub.defaultProductId');
+assert.equal(resSubtype.id, 'prod_mature_cathedral', 'Ranks dynamically by strategy instead of static defaultProductId');
 
 // 2. Test Root Item Cascade Resolution: cascades to sub-types, uses preference metric
 // Using lowest_unit_price (Tesco Mild: 2.80/400 = 0.0070/g vs Cathedral Mature: 2.50/350 = 0.00714/g)
@@ -85,21 +85,20 @@ const resRootLowestUnit = resolveDynamicProductForIngredient(lineRoot, {
 assert.ok(resRootLowestUnit, 'Root item binding must cascade to sub-types and resolve');
 assert.equal(resRootLowestUnit.id, 'prod_mild_tesco', 'Lowest unit price product must win across root item sub-types');
 
-// 3. Test Dynamic Updates: changing isAutoDefault immediately updates resolution without editing recipe line
-const updatedProducts = testProducts.map(p => ({
-  ...p,
-  isAutoDefault: p.id === 'prod_mature_cathedral'
-}));
-const resAfterUpdate = resolveDynamicProductForIngredient(lineSubtype, { products: updatedProducts, ingredients: testIngredients });
-assert.equal(resAfterUpdate.id, 'prod_mature_tesco', 'Explicit defaultProductId still wins if defined');
+// 3. Test Dynamic Updates: changing strategy updates resolution immediately without static isAutoDefault flags
+const resLowestPrice = resolveDynamicProductForIngredient(lineSubtype, {
+  products: testProducts,
+  ingredients: testIngredients,
+  preferences: { autoDefaultStrategy: 'lowest_absolute_price' }
+});
+assert.equal(resLowestPrice.id, 'prod_mature_cathedral', 'Lowest absolute price (£2.50) wins dynamically');
 
-// If sub.defaultProductId is cleared, autoDefault wins
 const ingredientsNoDefault = testIngredients.map(i => ({
   ...i,
   subtypes: i.subtypes.map(s => s.id === 'sub_mature' ? { ...s, defaultProductId: null } : s)
 }));
-const resAuto = resolveDynamicProductForIngredient(lineSubtype, { products: updatedProducts, ingredients: ingredientsNoDefault });
-assert.equal(resAuto.id, 'prod_mature_cathedral', 'AutoDefault product wins when no explicit sub default is defined');
+const resAuto = resolveDynamicProductForIngredient(lineSubtype, { products: testProducts, ingredients: ingredientsNoDefault });
+assert.equal(resAuto.id, 'prod_mature_cathedral', 'Dynamic strategy product wins cleanly');
 
 // 4. Test Backward Compatibility: fallback to productId if taxonomy missing
 const legacyLine = { name: 'Unknown Cheese', productId: 'prod_mild_tesco' };
@@ -168,34 +167,33 @@ assert.equal(stripped.enhanced.ingredients[0].subtypeId, 'sub_brioche', 'Enhance
 // 2. Test findProductForIngredient in macroScoringUtils resolves dynamically
 const foundProd = findProductForIngredient({ subtypeId: 'sub_mature', ingredientId: 'ing_cheddar' }, testProducts, { ingredients: testIngredients });
 assert.ok(foundProd, 'findProductForIngredient must resolve product dynamically via taxonomy');
-assert.equal(foundProd.id, 'prod_mature_tesco');
+assert.equal(foundProd.id, 'prod_mature_cathedral');
 
 // 3. Test computeDynamicMacrosFromIngredients resolves dynamically via taxonomy keys
-// 100g of Tesco Mature Cheddar: 410 kcal, 25g prot. Serves 1 -> 410 cal, 25 prot
+// 100g of Cathedral City Mature: 415 kcal, 26g prot. Serves 1 -> 415 cal, 26 prot
 const decoupledIngredients = [
   { name: 'Mature Cheddar', qty: 100, unit: 'g', subtypeId: 'sub_mature', ingredientId: 'ing_cheddar' }
 ];
 const computedMacros = computeDynamicMacrosFromIngredients(decoupledIngredients, 1);
 assert.ok(computedMacros, 'computeDynamicMacrosFromIngredients must succeed with decoupled ingredient');
-assert.equal(computedMacros.cal, 410, 'Calories calculated dynamically from matched product');
-assert.equal(computedMacros.prot, 25, 'Protein calculated dynamically from matched product');
+assert.equal(computedMacros.cal, 415, 'Calories calculated dynamically from matched product');
+assert.equal(computedMacros.prot, 26, 'Protein calculated dynamically from matched product');
 
 // 4. Test formatRecipeIngredientRow dynamically resolves and displays product without baked-in productId
 const rowHtml = formatRecipeIngredientRow(
   { name: 'Mature Cheddar', subtypeId: 'sub_mature', ingredientId: 'ing_cheddar' },
   { products: testProducts, ingredients: testIngredients, rootItems: testIngredients }
 );
-assert.ok(rowHtml.includes('Tesco Mature Cheddar 400g'), 'Ingredient row HTML must include dynamically resolved product name');
-assert.ok(rowHtml.includes('data-product-id="prod_mature_tesco"'), 'Ingredient row HTML must include resolved product id data attribute');
+assert.ok(rowHtml.includes('Cathedral City Mature 350g'), 'Ingredient row HTML must include dynamically resolved product name');
+assert.ok(rowHtml.includes('data-product-id="prod_mature_cathedral"'), 'Ingredient row HTML must include resolved product id data attribute');
 
 console.log('✅ Unit 2: Recipe Wizard, Vault Scoring & Nutrition Decoupling verified!');
 
 // ==========================================================
 // UNIT 3: Meal Plan Product Freezing & Local Swaps
 // ==========================================================
-console.log('\n--- Unit 3: Meal Plan Product Freezing & Local Swaps ---');
+console.log('\n--- Unit 3: Live Dynamic Resolution & Local Manual Swaps (plan.substitutions) ---');
 
-const { freezeProductSelectionsForPlan, lockProductSelectionsForSlots } = await import('../src/services/PantryTaxonomyService.js');
 const { executeSwapInState } = await import('../src/components/ProductSwapModal.js');
 const { aggregateShoppingListFromPlan } = await import('../src/services/ShoppingCalculationService.js');
 
@@ -216,66 +214,37 @@ const mockPlan = {
       dinner: { id: 'rec_toast', recipeId: 'rec_toast', variant: 'original' }
     }
   },
-  productSelections: {}
+  substitutions: {}
 };
 
-// 1. Test Freezing: productSelections populated with resolved product IDs
-const frozenSelections = freezeProductSelectionsForPlan(mockPlan, {
-  products: testProducts,
-  ingredients: testIngredients,
-  recipes: [recipeToast]
-});
-
-assert.ok(frozenSelections['0_dinner:sub_mature'], 'Must freeze scoped product selection for 0_dinner:sub_mature');
-assert.equal(frozenSelections['0_dinner:sub_mature'], 'prod_mature_tesco', 'Frozen product must be Tesco Mature Cheddar');
-
-// 2. Test Decoupling: changing default product does NOT mutate frozen plan selection
-const changedSubtypeIngredients = testIngredients.map(i => ({
-  ...i,
-  subtypes: i.subtypes.map(s => s.id === 'sub_mature' ? { ...s, defaultProductId: 'prod_mature_cathedral' } : s)
-}));
-
-const planWithFrozen = {
-  ...mockPlan,
-  productSelections: { ...frozenSelections }
-};
-
-// Re-freezing existing selections preserves previously frozen product
-const refrozen = freezeProductSelectionsForPlan(planWithFrozen, {
-  products: testProducts,
-  ingredients: changedSubtypeIngredients,
-  recipes: [recipeToast]
-});
-assert.equal(refrozen['0_dinner:sub_mature'], 'prod_mature_tesco', 'Existing frozen selection must not be overwritten by changed default');
-
-// 3. Test Shopping List Aggregation uses frozen product selection
+// 1. Test Shopping List Aggregation resolves dynamically without plan.productSelections
 const shoppingResult = aggregateShoppingListFromPlan(
-  planWithFrozen,
+  mockPlan,
   { recipes: [recipeToast], preferences: {} },
-  changedSubtypeIngredients,
+  testIngredients,
   testProducts
 );
 assert.ok(shoppingResult.items.length > 0, 'Shopping items must be generated');
-const cheeseShopItem = shoppingResult.items.find(i => i.bankIng?.id === 'prod_mature_tesco' || i.name.includes('Tesco Mature Cheddar'));
-assert.ok(cheeseShopItem, 'Shopping list must buy frozen product Tesco Mature Cheddar, not changed default');
+const cheeseShopItem = shoppingResult.items.find(i => i.subtypeId === 'sub_mature' && i.bankIng?.id);
+assert.ok(cheeseShopItem, 'Shopping list resolves dynamically to a valid sub-type product without frozen productSelections');
 
-// 4. Test In-Plan Local Swap via executeSwapInState
+// 2. Test In-Plan Local Swap via executeSwapInState writes to plan.substitutions (never productSelections)
 const { store } = await import('../src/store/store.js');
-store.setState({ currentPlan: planWithFrozen, products: testProducts, ingredients: testIngredients });
+store.setState({ currentPlan: mockPlan, products: testProducts, ingredients: testIngredients });
 
 await executeSwapInState(
   { canonicalIngId: 'ing_cheddar', subtypeId: 'sub_mature', name: 'Mature Cheddar' },
-  { id: 'prod_mature_cathedral', name: 'Cathedral City Mature 350g', price: 2.50 },
+  { id: 'prod_mature_tesco', name: 'Tesco Mature Cheddar 400g', price: 3.00 },
   { cookingEventId: '0_dinner' }
 );
 
 const swappedPlan = store.getState().currentPlan;
-assert.equal(swappedPlan.productSelections['0_dinner:sub_mature'], 'prod_mature_cathedral', 'In-plan swap must update scoped product selection');
+assert.equal(swappedPlan.substitutions['0_dinner:sub_mature']?.productId, 'prod_mature_tesco', 'In-plan swap must update scoped plan.substitutions');
 // Base recipe must remain completely untouched
 const baseRecipeCheck = store.getState().recipes.find(r => r.id === 'rec_toast');
 assert.equal(baseRecipeCheck.ingredients[0].productId, undefined, 'Base recipe must remain completely decoupled after in-plan swap');
 
-console.log('✅ Unit 3: Meal Plan Product Freezing & Local Swaps verified!');
+console.log('✅ Unit 3: Live Dynamic Resolution & Local Swaps verified!');
 
 // ==========================================================
 // UNIT 4: Unblock Pantry Product Deletion
@@ -377,23 +346,7 @@ assert.equal(resGenericName.id, 'prod_chicken_fillets', 'Resolves to default pro
 const resCategoryId = resolveDynamicProductForIngredient({ categoryId: 'Dairy' }, { products: testProducts, ingredients: testIngredients });
 assert.ok(resCategoryId, 'Must resolve via categoryId key');
 
-// 3. Split Meal Plan Freezing
-const splitPlan = {
-  slots: {
-    '0': {
-      dinner: {
-        isSplit: true,
-        elliott: { recipeId: 'rec_toast', variant: 'original' },
-        chloe: { recipeId: 'rec_toast', variant: 'original' }
-      }
-    }
-  }
-};
-const splitFrozen = freezeProductSelectionsForPlan(splitPlan, { products: testProducts, ingredients: testIngredients, recipes: [recipeToast] });
-assert.ok(splitFrozen['0_dinner_E:sub_mature'], 'Must freeze split selection for Elliott (dinner_E)');
-assert.ok(splitFrozen['0_dinner_C:sub_mature'], 'Must freeze split selection for Chloe (dinner_C)');
-
-// 4. Zero Products Stack Overflow Regression Guard
+// 3. Zero Products Stack Overflow Regression Guard
 const resNoProducts = resolveDynamicProductForIngredient(
   { name: 'Table Salt' },
   { products: [], ingredients: [{ id: 'ing_salt', name: 'Table Salt' }] }
