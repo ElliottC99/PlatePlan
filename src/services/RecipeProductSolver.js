@@ -282,16 +282,9 @@ function resolveOverrideProduct(line, lineKey, productOverrides, index) {
   return null;
 }
 
-function pickBaselineFromPool(pool, explicitDefaultId, criterion, { respectExplicitAutoDefault = true } = {}) {
+function pickBaselineFromPool(pool, _explicitDefaultId, criterion) {
   if (!pool || pool.length === 0) return null;
-  if (explicitDefaultId) {
-    const def = pool.find(p => String(p.id) === String(explicitDefaultId));
-    if (def) return def;
-  }
-  if (respectExplicitAutoDefault) {
-    const explicitAuto = pool.find(p => p && p.isAutoDefault);
-    if (explicitAuto) return explicitAuto;
-  }
+  if (pool.length === 1) return pool[0];
   const sorted = [...pool].sort((a, b) => compareProductsByStrategy(a, b, criterion));
   return sorted[0] || null;
 }

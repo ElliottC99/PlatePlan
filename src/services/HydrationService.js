@@ -201,12 +201,23 @@ export async function hydrateHouseholdData(options = {}) {
       const plan = subcollPlan || legacyPlan;
 
       const sanitizedPrefs = sanitizePreferences(preferencesData || {});
+      const resolvedStrategy = sanitizedPrefs.autoDefaultStrategy
+        || sanitizedPrefs.autoDefaultCriterion
+        || sanitizedPrefs.settings?.autoDefaultStrategy
+        || sanitizedPrefs.settings?.autoDefaultCriterion
+        || sanitizedPrefs.productPriority
+        || sanitizedPrefs.autoMappingStrategy
+        || 'highest_protein_per_kcal';
       const finalPrefs = {
         ...DEFAULT_PREFERENCES,
         ...sanitizedPrefs,
+        autoDefaultStrategy: resolvedStrategy,
+        autoDefaultCriterion: resolvedStrategy,
         settings: {
           ...DEFAULT_PREFERENCES.settings,
-          ...(sanitizedPrefs.settings || {})
+          ...(sanitizedPrefs.settings || {}),
+          autoDefaultStrategy: resolvedStrategy,
+          autoDefaultCriterion: resolvedStrategy
         },
         macroTargets: {
           ...DEFAULT_PREFERENCES.macroTargets,
@@ -222,16 +233,10 @@ export async function hydrateHouseholdData(options = {}) {
       const currentStoreState = (typeof window !== 'undefined' && window.Store?.getState?.()) || {};
 
       // Hydrate Preferences FIRST before recipes/plan so initial renders use real user targets & tapering rules (zero score flicker)
-      if (typeof window !== 'undefined' && getState()) {
-        const docData = sanitizedPrefs || {};
-        const userPrefs = docData.userPrefs || docData;
-        getState().userPrefs = {
-          ...(getState().userPrefs || {}),
-          ...userPrefs,
-          favouriteVariantIds: Array.isArray(userPrefs.favouriteVariantIds) ? userPrefs.favouriteVariantIds : (getState().userPrefs?.favouriteVariantIds || []),
-          favourites: Array.isArray(userPrefs.favourites) ? userPrefs.favourites : (getState().userPrefs?.favourites || [])
-        };
-        getState().preferences = finalPrefs;
+      if (!Array.isArray(finalPrefs.favouriteVariantIds)) {
+        finalPrefs.favouriteVariantIds = Array.isArray(getState()?.preferences?.favouriteVariantIds)
+          ? getState().preferences.favouriteVariantIds
+          : [];
       }
 
       if (finalPrefs && Object.keys(finalPrefs).length > 0) {
@@ -266,20 +271,6 @@ export async function hydrateHouseholdData(options = {}) {
 
       if (typeof window !== 'undefined' && getState()) {
         const docData = sanitizedPrefs || {};
-        const userPrefs = docData.userPrefs || docData;
-        getState().settings = { ...(getState().settings || {}), ...(docData.settings || {}) };
-        const strat = userPrefs.autoDefaultStrategy
-          || userPrefs.autoDefaultCriterion
-          || docData.settings?.autoDefaultStrategy
-          || docData.settings?.autoDefaultCriterion
-          || userPrefs.productPriority
-          || userPrefs.autoMappingStrategy
-          || 'highest_protein_per_kcal';
-        getState().settings.autoDefaultStrategy = strat;
-        getState().settings.autoDefaultCriterion = strat;
-        if (!getState().userPrefs) getState().userPrefs = {};
-        getState().userPrefs.autoDefaultStrategy = strat;
-        getState().userPrefs.autoDefaultCriterion = strat;
         const cloudHasData = (Array.isArray(recipes) && recipes.length > 0) || (Array.isArray(ingredients) && ingredients.length > 0) || Boolean(plan);
         if (cloudHasData) {
           getState().isCloudHydrated = true;
@@ -300,16 +291,9 @@ export async function hydrateHouseholdData(options = {}) {
         window.dispatchEvent(new CustomEvent('plateplan:state:root-items', { detail: getState().ingredients }));
         window.dispatchEvent(new CustomEvent('plateplan:state:products', { detail: products }));
 
-        getState().userPrefs = {
-          ...getState().userPrefs,
-          ...userPrefs,
-          favouriteVariantIds: Array.isArray(userPrefs.favouriteVariantIds) ? userPrefs.favouriteVariantIds : (getState().userPrefs?.favouriteVariantIds || []),
-          favourites: Array.isArray(userPrefs.favourites) ? userPrefs.favourites : (getState().userPrefs?.favourites || [])
-        };
-
-        const rawProfiles = docData.profiles || userPrefs.profiles || {};
-        const docTargets = docData.nutritionTargets || userPrefs.nutritionTargets || {};
-        const docMealSplits = docData.mealSplits || userPrefs.mealSplits || {};
+        const rawProfiles = docData.profiles || {};
+        const docTargets = docData.nutritionTargets || {};
+        const docMealSplits = docData.mealSplits || {};
         const profileIds = Array.from(new Set([...Object.keys(rawProfiles), ...Object.keys(docTargets), 'elliott', 'chloe']));
         const hydratedProfiles = {};
         profileIds.forEach(pid => {
@@ -383,12 +367,31 @@ export function setupRealtimeSubscriptions() {
       unsubs.push(subscribePreferences((prefs) => {
         if (prefs) {
           const sanitized = sanitizePreferences(prefs);
-          if (getState()) {
-            getState().userPrefs = { ...(getState().userPrefs || {}), ...(sanitized.userPrefs || sanitized) };
-            getState().preferences = sanitized;
-            getState().settings = { ...(getState().settings || {}), ...(sanitized.settings || {}) };
-          }
-          setPreferences(sanitized);
+          const strat = sanitized.autoDefaultStrategy
+            || sanitized.autoDefaultCriterion
+            || sanitized.settings?.autoDefaultStrategy
+            || sanitized.settings?.autoDefaultCriterion
+            || sanitized.productPriority
+            || sanitized.autoMappingStrategy
+            || 'highest_protein_per_kcal';
+          const merged = {
+            ...DEFAULT_PREFERENCES,
+            ...sanitized,
+            autoDefaultStrategy: strat,
+            autoDefaultCriterion: strat,
+            settings: {
+              ...DEFAULT_PREFERENCES.settings,
+              ...(sanitized.settings || {}),
+              autoDefaultStrategy: strat,
+              autoDefaultCriterion: strat
+            },
+            macroTargets: {
+              ...DEFAULT_PREFERENCES.macroTargets,
+              ...(sanitized.macroTargets || {})
+            },
+            fallbackProducts: Array.isArray(sanitized.fallbackProducts) ? sanitized.fallbackProducts : DEFAULT_PREFERENCES.fallbackProducts
+          };
+          setPreferences(merged);
         }
       }));
 

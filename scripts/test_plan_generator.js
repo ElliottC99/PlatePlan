@@ -129,7 +129,7 @@ assert.equal('pantrySummary' in plan, false, 'plan has no pantrySummary');
 // --- Cadence repeat regression: changing breakfast preserves lunch/dinner defaults, and dinner: 1 never repeats back-to-back ---
 {
   const st = getState();
-  st.prefs = {};
+  st.preferences = {};
   const breakfastInput = { dataset: { key: 'cadenceBreakfast' }, value: '4', onchange: null };
   const fakeContainer = {
     querySelectorAll(sel) {
@@ -141,7 +141,7 @@ assert.equal('pantrySummary' in plan, false, 'plan has no pantrySummary');
   breakfastInput.onchange({ target: breakfastInput });
 
   assert.deepEqual(
-    st.prefs.mealRepeatCadence,
+    st.preferences.mealPlanSettings.mealRepeatCadence,
     { breakfast: 4, lunch: 2, dinner: 2 },
     'Changing breakfast repeat must preserve lunch and dinner defaults instead of resetting them to undefined'
   );

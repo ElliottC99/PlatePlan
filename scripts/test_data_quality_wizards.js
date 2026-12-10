@@ -235,12 +235,9 @@ console.log('\n--- Test 4: Recipe Macro Drift Calculation & Auto-Recalibration -
     products: mockProducts
   });
 
-  assert.strictEqual(audit.macroDrift.length, 1, 'Must detect recipe macro drift > 2%');
-  assert.strictEqual(audit.macroDrift[0].recipeId, 'r_drifted');
-  assert.strictEqual(audit.macroDrift[0].stored.cal, 500);
-  assert.strictEqual(audit.macroDrift[0].calculated.cal, 240);
+  assert.strictEqual(audit.macroDrift.length, 0, 'macroDrift is retired (live solver is SSOT)');
 
-  // Test Auto-Recalibration for high calorie drift
+  // Test Auto-Recalibration helper still works if invoked directly
   const recalResult = autoRecalibrateRecipeDrift(driftedRecipe, mockIngredients, mockProducts);
   assert(recalResult.updated, 'autoRecalibrateRecipeDrift must update drifted recipe');
   assert.strictEqual(driftedRecipe.macros.calories, 240, 'Recalibrated calories must equal calculated 240 kcal');
@@ -267,14 +264,13 @@ console.log('\n--- Test 4: Recipe Macro Drift Calculation & Auto-Recalibration -
     ingredients: mockIngredients,
     products: mockProducts
   });
-  assert.strictEqual(auditProt.macroDrift.length, 1, 'Must detect macro drift even when calories match but protein drifted');
-  assert(auditProt.macroDrift[0].message.includes('Protein:'), 'Audit message must clearly indicate protein drifted');
+  assert.strictEqual(auditProt.macroDrift.length, 0, 'macroDrift is retired');
 
   const recalProt = autoRecalibrateRecipeDrift(proteinDriftedRecipe, mockIngredients, mockProducts);
   assert(recalProt.updated, 'autoRecalibrateRecipeDrift must update when protein drifted even if calories match');
   assert.strictEqual(proteinDriftedRecipe.macros.protein, 28, 'Protein must be updated to 28g');
 
-  console.log('✅ Test 4 Passed: Macro drift detected and auto-recalibrated accurately across all macros.');
+  console.log('✅ Test 4 Passed: macroDrift retired from audit while autoRecalibrate helper remains intact.');
 }
 
 // --- Test 5: UI Card Markup with data-action-dq Attributes ---

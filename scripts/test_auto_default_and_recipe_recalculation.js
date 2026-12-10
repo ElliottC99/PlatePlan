@@ -84,14 +84,14 @@ const productPool = [
 const resolvedDefault = resolveDefaultProduct(ingredientSausages, productPool);
 assert.strictEqual(resolvedDefault.id, 'prod_linda_sausages', 'Should resolve Linda McCartney as optimal default product');
 
-// If ingredient explicitly pins defaultProductId, that explicit choice must be respected
+// Strategy sort must remain dynamic even if legacy defaultProductId is present on the ingredient
 const pinnedIngredient = {
   ...ingredientSausages,
   defaultProductId: 'prod_standard_sausages'
 };
 const resolvedPinned = resolveDefaultProduct(pinnedIngredient, productPool);
-assert.strictEqual(resolvedPinned.id, 'prod_standard_sausages', 'Explicit ingredient.defaultProductId must be respected');
-console.log('✅ Test 3 Passed: resolveDefaultProduct prioritises explicit assignments and strategy sorting over legacy product flags.\n');
+assert.strictEqual(resolvedPinned.id, 'prod_linda_sausages', 'Dynamic strategy must take precedence over stale defaultProductId');
+console.log('✅ Test 3 Passed: resolveDefaultProduct ranks dynamically by strategy over stale defaultProductId/isAutoDefault flags.\n');
 
 // --- TEST 4: sweepAndRecalibrateIngredientDefaults Synchronizes Product Flags ---
 console.log('--- Test 4: sweepAndRecalibrateIngredientDefaults Product Flag Sync ---');

@@ -9,7 +9,6 @@ import { getState } from '../store/coreState.js';
 import { calculateMealFitScore } from '../utils/fitScoreCalculator.js';
 import { setCurrentPlan } from '../store/store.js';
 import { saveCurrentPlan, stripPlanPayload } from './HouseholdRepository.js';
-import { freezeProductSelectionsForPlan } from './PantryTaxonomyService.js';
 
 const PROTEIN_KEYWORDS = [
   'tofu', 'tempeh', 'seitan', 'halloumi', 'lentils', 'paneer',
@@ -251,14 +250,23 @@ export function generateMealPlan(options = {}) {
   const days = Number(options.days || state.currentPlannerDays || loadedPlan.days || 10) || 10;
   const startDateStr = options.startDate || state.currentPlannerStartDate || loadedPlan.dayDates?.[1]
     || loadedPlan.startDate || new Date().toISOString().split('T')[0];
-  const rawCadence = options.cadence || state.prefs?.mealRepeatCadence || {};
+  const planSettings = state.preferences?.mealPlanSettings || {};
+  const rawCadence = options.cadence || planSettings.mealRepeatCadence || state.prefs?.mealRepeatCadence || {};
   const cadence = {
     breakfast: Number(rawCadence.breakfast) || 1,
     lunch: Number(rawCadence.lunch) || 2,
     dinner: Number(rawCadence.dinner) || 2
   };
-  const minFitScore = Number(options.minFitScore !== undefined ? options.minFitScore : (state.prefs?.minFitScore || 0));
-  const maxFitScore = Number(options.maxFitScore !== undefined ? options.maxFitScore : (state.prefs?.maxFitScore || 100));
+  const minFitScore = Number(
+    options.minFitScore !== undefined
+      ? options.minFitScore
+      : (planSettings.minFitScore !== undefined ? planSettings.minFitScore : (state.prefs?.minFitScore || 0))
+  );
+  const maxFitScore = Number(
+    options.maxFitScore !== undefined
+      ? options.maxFitScore
+      : (planSettings.maxFitScore !== undefined ? planSettings.maxFitScore : (state.prefs?.maxFitScore || 100))
+  );
   const skeletonGrid = options.skeletonGrid || state.skeletonGrid || {};
   const rawRecipes = Array.isArray(options.recipes) ? options.recipes : (getState()?.recipes || []);
   const allRecipes = [];
@@ -307,6 +315,7 @@ export function generateMealPlan(options = {}) {
       const types = (r.types || [r.type || 'dinner']).map(t => String(t).toLowerCase());
       if (!types.includes(type)) continue;
       const scoreObj = calculateMealFitScore(r, type, { activeProfile: 'everyone', variant: r._variant || 'original', portionScaled: true });
+      if (scoreObj?.isMissingMacros) continue;
       const score = Number(scoreObj?.score || 0);
       if (score < minFitScore || score > maxFitScore) continue;
       // Keep only the highest-scoring in-scope variant per base recipe so original & enhanced never repeat back-to-back
@@ -341,9 +350,16 @@ export function generateMealPlan(options = {}) {
     return matching;
   };
 
-  const breakfasts = getFilteredRecipes('breakfast').length ? getFilteredRecipes('breakfast') : allRecipes;
-  const lunches = getFilteredRecipes('lunch').length ? getFilteredRecipes('lunch') : allRecipes;
-  const dinners = getFilteredRecipes('dinner').length ? getFilteredRecipes('dinner') : allRecipes;
+  const mappedRecipesFallback = allRecipes.filter(r => {
+    const sc = calculateMealFitScore(r, 'dinner', { activeProfile: 'everyone', variant: r._variant || 'original', portionScaled: true });
+    return !sc?.isMissingMacros;
+  });
+  const bfPool = getFilteredRecipes('breakfast');
+  const luPool = getFilteredRecipes('lunch');
+  const diPool = getFilteredRecipes('dinner');
+  const breakfasts = bfPool.length ? bfPool : mappedRecipesFallback;
+  const lunches = luPool.length ? luPool : mappedRecipesFallback;
+  const dinners = diPool.length ? diPool : mappedRecipesFallback;
 
   const slots = {};
   const mealPrepGroups = [];
@@ -389,6 +405,7 @@ export function generateMealPlan(options = {}) {
   const isSlotAnchored = (slot) => Boolean(slot?.isPinned || slot?.pinned || slot?.isSkipped);
 
   const fillMealType = (mealType, pool, repeatCount) => {
+    if (!Array.isArray(pool) || pool.length === 0) return;
     let poolIdx = 0;
     let d = 1;
     while (d <= days) {
@@ -455,17 +472,6 @@ export function generateMealPlan(options = {}) {
     createdAt: new Date().toISOString()
   };
 
-  try {
-    draftPlan.productSelections = freezeProductSelectionsForPlan(draftPlan, {
-      recipes: rawRecipes,
-      products: options?.products || getState()?.products || [],
-      ingredients: options?.ingredients || getState()?.rootItems || getState()?.ingredients || [],
-      preferences: options?.preferences || getState()?.preferences || getState()?.userPrefs || getState()?.settings || {}
-    });
-  } catch (err) {
-    console.warn('[MealPlanGeneratorService] Failed to freeze productSelections:', err);
-  }
-
   return stripPlanPayload(draftPlan);
 }
 
@@ -525,10 +531,10 @@ export function generateWeeklyPlan(options = {}) {
 
   const candidateRecipes = recipes.map(r => {
     const proteinKw = detectPrimaryProteinKeyword(r);
-    const calories = Number(r.macros?.calories || r.calories || r.cal || 450);
-    const protein = Number(r.macros?.protein || r.protein || r.prot || 25);
-    const carbs = Number(r.macros?.carbs || r.carbohydrateContent || r.carbs || 45);
-    const fat = Number(r.macros?.fat || r.fatContent || r.fat || 15);
+    const calories = Number(r.macros?.calories || r.calories || r.cal || 0);
+    const protein = Number(r.macros?.protein || r.protein || r.prot || 0);
+    const carbs = Number(r.macros?.carbs || r.carbohydrateContent || r.carbs || 0);
+    const fat = Number(r.macros?.fat || r.fatContent || r.fat || 0);
     return { ...r, _proteinKw: proteinKw, _macros: { calories, protein, carbs, fat } };
   });
 
@@ -600,13 +606,6 @@ export function generateWeeklyPlan(options = {}) {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
-
-  generatedPlan.productSelections = freezeProductSelectionsForPlan(generatedPlan, {
-    products: storeState.products || [],
-    ingredients: storeState.rootItems || storeState.ingredients || [],
-    recipes,
-    preferences: storeState.preferences || storeState.settings || {}
-  });
 
   return generatedPlan;
 }

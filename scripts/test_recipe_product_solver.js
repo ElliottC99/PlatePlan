@@ -26,7 +26,7 @@ const {
 } = await import('../src/services/RecipeProductSolver.js');
 const { extractRecipeMacros } = await import('../src/utils/macroScoringUtils.js');
 const { calculateMealFitScore } = await import('../src/utils/fitScoreCalculator.js');
-const { freezeProductSelectionsForPlan } = await import('../src/services/PantryTaxonomyService.js');
+// freezeProductSelectionsForPlan retired in Section 2; shopping list solves dynamically + manual substitutions.
 const { aggregateShoppingListFromPlan } = await import('../src/services/ShoppingCalculationService.js');
 const { generateEnhancementPlan } = await import('../src/services/RecipeEnhancementService.js');
 
@@ -187,7 +187,7 @@ assert.strictEqual(partialMacros.cal, 620, 'Partially unlinked recipe must fall 
 assert.strictEqual(partialMacros.prot, 42, 'Partially unlinked recipe must fall back to stored static protein');
 console.log('✅ Test 4 Passed: Live macros, productOverrides deltas, and partial-linkage fallback work cleanly');
 
-// --- Test 5: Shared-Meal Single-Solve Plan Freezing (Zero Unscoped Leaks) & atHomeKey Stability ---
+// --- Test 5: Shared-Meal Live Dynamic Resolution & atHomeKey Stability (No productSelections freeze) ---
 const sharedPlan = {
   slots: {
     d1: {
@@ -199,23 +199,12 @@ const sharedPlan = {
     ing_mince: true
   }
 };
-const frozen = freezeProductSelectionsForPlan(sharedPlan, {
-  products,
-  ingredients,
-  recipes: [deficitRecipe],
-  preferences
-});
-assert.ok(frozen['d1_dinnerE:ing_mince'], 'Shared dinnerE must freeze ing_mince under scoped key');
-assert.strictEqual(frozen['d1_dinnerE:ing_mince'], frozen['d1_dinnerC:ing_mince'], 'Shared dinnerE and dinnerC must freeze identical product (solved once for everyone)');
-assert.strictEqual(frozen['ing_mince'], undefined, 'freezeProductSelectionsForPlan must not write unscoped keys');
-
-sharedPlan.productSelections = frozen;
 const shopAgg = aggregateShoppingListFromPlan(sharedPlan, [deficitRecipe], ingredients, products);
 const minceRow = shopAgg.items.find(i => i.ingredientId === 'ing_mince');
 assert.ok(minceRow, 'Mince must appear on shopping list');
 assert.strictEqual(minceRow.isAtHome, true, 'shoppingAtHome tick anchored on ing_mince must survive cross-subtype combo selection');
 assert.ok(minceRow.subtypeId, 'Shopping item must retain resolved subtypeId for ProductSwapModal Tier 1');
-console.log('✅ Test 5 Passed: Shared meals freeze once with zero unscoped leaks, and atHomeKey survives sibling-subtype swaps');
+console.log('✅ Test 5 Passed: Shared meals solve dynamically without freezing, and atHomeKey survives sibling-subtype swaps');
 
 // --- Test 6: Stage A Zero-Fork Short-Circuit in RecipeEnhancementService ---
 const enhPlan = generateEnhancementPlan(deficitRecipe, { products, ingredients, preferences });

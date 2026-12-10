@@ -219,8 +219,7 @@ export function stripPlanPayload(rawInput) {
     mealPrepGroups: cleanPrepGroups,
     eatenMeals: sanitizeEatenMeals(planData.eatenMeals),
     shoppingAtHome: sanitizeShoppingAtHome(planData.shoppingAtHome),
-    substitutions: sanitizeSubstitutions(planData.substitutions),
-    productSelections: sanitizeProductSelections(planData.productSelections)
+    substitutions: sanitizeSubstitutions(planData.substitutions)
   };
   if (!sanitizedPlan.cadence) delete sanitizedPlan.cadence;
 

@@ -65,11 +65,11 @@ export function renderDietaryExclusionManager(prefs = {}, settings = {}) {
       <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:8px">
           <div>
-            <label for="auto-default-strategy" style="font-size:13px;font-weight:700;color:var(--text);display:block">Auto-Default Strategy</label>
-            <div style="font-size:12px;color:var(--text2);margin-top:2px">Select metric used to automatically assign default products for ingredients and recipe macros.</div>
+            <label for="auto-default-strategy" style="font-size:13px;font-weight:700;color:var(--text);display:block">Baseline Product Strategy</label>
+            <div style="font-size:12px;color:var(--text2);margin-top:2px">Select the metric used to dynamically rank baseline products across Pantry, Vault, and Planner. Updates live everywhere with no recalibration needed.</div>
           </div>
         </div>
-        <select id="auto-default-strategy" data-legacy-id="pp-setting-auto-default-criterion" name="autoDefaultStrategy" aria-label="Auto-Default Strategy" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);color:var(--text);outline:none;margin-bottom:10px" onchange="window.handleAutoDefaultCriterionChange(this.value)">
+        <select id="auto-default-strategy" data-legacy-id="pp-setting-auto-default-criterion" name="autoDefaultStrategy" aria-label="Auto-Default Strategy" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);color:var(--text);outline:none" onchange="window.handleAutoDefaultCriterionChange(this.value)">
           <option value="highest_protein_per_kcal" ${normCrit === 'highest_protein_per_kcal' || !normCrit ? 'selected' : ''}>Highest Protein Density (g per 100 kcal)</option>
           <option value="lowest_absolute_price" ${normCrit === 'lowest_absolute_price' || normCrit === 'lowest_price' ? 'selected' : ''}>Lowest Absolute Price (£)</option>
           <option value="lowest_unit_price" ${normCrit === 'lowest_unit_price' ? 'selected' : ''}>Lowest Unit Price (Best Value per 100g / ml)</option>
@@ -77,14 +77,6 @@ export function renderDietaryExclusionManager(prefs = {}, settings = {}) {
           <option value="highest_protein_per_pound" ${normCrit === 'highest_protein_per_pound' ? 'selected' : ''}>Highest Protein Value (g per £)</option>
           <option value="lowest_calorie_count" ${normCrit === 'lowest_calorie_count' || normCrit === 'lowest_calories' ? 'selected' : ''}>Lowest Calorie Count (kcal)</option>
         </select>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" id="btn-recalibrate-defaults" class="btn sm secondary" data-action="manual-recalibrate-defaults" style="font-weight:700;font-size:12px;padding:6px 12px">
-            ⚡ Recalibrate Pantry Defaults
-          </button>
-          <button type="button" id="btn-recalibrate-recipes" class="btn sm primary" data-action="manual-recalibrate-recipe-macros" style="font-weight:700;font-size:12px;padding:6px 12px;background:var(--tint-color);color:#fff">
-            ⚡ Recalibrate Recipe Macros from Optimal Defaults
-          </button>
-        </div>
       </div>
 
       <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:14px">

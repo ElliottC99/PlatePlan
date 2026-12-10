@@ -68,9 +68,6 @@ export function renderProductCard({ p, mappedIng, efficiency, tescoSearchUrl }) 
         ${mappedIng ? `
           <span class="tag" style="background:var(--surface,#fff);font-weight:600">↳ ${escapeHtml(mappedIng.name)}</span>
         ` : '<span style="color:var(--amber,#f59e0b);font-style:italic">Unallocated</span>'}
-        ${(p.isAutoDefault || (mappedIng && (mappedIng.defaultProductId === p.id || mappedIng.autoDefaultProduct === p.id))) ? `
-          <span class="badge badge-success" style="background:rgba(16,185,129,0.15);color:var(--green,#10b981);font-weight:700;padding:2px 8px;border-radius:6px">Auto default for: ${escapeHtml(mappedIng ? mappedIng.name : 'Ingredient')}</span>
-        ` : ''}
       </div>
 
       <div style="display:flex;gap:4px;flex-wrap:wrap;font-size:11px">
@@ -85,7 +82,6 @@ export function renderProductCard({ p, mappedIng, efficiency, tescoSearchUrl }) 
       <div style="display:flex;align-items:center;justify-content:flex-start;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:6px;border-top:1px solid var(--border,#e7e5e4);width:100%">
         <button type="button" class="btn xs btn-ghost ghost" data-action="edit-product" data-product-id="${escapeAttr(p.id)}" style="height:32px;padding:0 10px;border-radius:var(--radius-sm,6px);font-size:13px;font-weight:500">Edit</button>
         <button type="button" class="btn xs btn-ghost ghost" data-action="reallocate-product" data-product-id="${escapeAttr(p.id)}" style="height:32px;padding:0 10px;border-radius:var(--radius-sm,6px);font-size:13px;font-weight:500">Reallocate</button>
-        ${mappedIng && !p.isAutoDefault ? `<button type="button" class="btn xs btn-ghost ghost" data-action="make-auto-default" data-product-id="${escapeAttr(p.id)}" data-ingredient-id="${escapeAttr(mappedIng.id)}" style="height:32px;padding:0 10px;border-radius:var(--radius-sm,6px);font-size:13px;font-weight:500">Default</button>` : ''}
         <a href="${escapeAttr(tescoSearchUrl)}" target="_blank" rel="noopener noreferrer" class="btn xs btn-ghost ghost" style="text-decoration:none;font-size:13px;font-weight:500;color:var(--primary);height:32px;padding:0 10px;border-radius:var(--radius-sm,6px);display:inline-flex;align-items:center" title="Search on Tesco">Tesco ↗</a>
         <button type="button" class="btn xs btn-ghost ghost" data-action="delete-product" data-product-id="${escapeAttr(p.id)}" style="color:var(--red,#ef4444);height:32px;padding:0 10px;border-radius:var(--radius-sm,6px);font-size:13px;font-weight:500" title="Delete product">🗑️</button>
       </div>

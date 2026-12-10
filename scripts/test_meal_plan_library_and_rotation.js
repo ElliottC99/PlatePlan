@@ -112,12 +112,12 @@ console.log('\n--- Test 4: Generator 30-Day Recipe Repeat Avoidance & Fallback -
 {
   // 6 dinner recipes
   const mockRecipes = [
-    { id: 'rec-1', name: 'Fresh Salmon', types: ['dinner'] },
-    { id: 'rec-2', name: 'Fresh Risotto', types: ['dinner'] },
-    { id: 'rec-3', name: 'Fresh Curry', types: ['dinner'] },
-    { id: 'rec-4', name: 'Fresh Pasta', types: ['dinner'] },
-    { id: 'rec-used-1', name: 'Recent Pizza', types: ['dinner'] },
-    { id: 'rec-used-2', name: 'Recent Burgers', types: ['dinner'] }
+    { id: 'rec-1', name: 'Fresh Salmon', types: ['dinner'], macros: { calories: 600, protein: 42 } },
+    { id: 'rec-2', name: 'Fresh Risotto', types: ['dinner'], macros: { calories: 620, protein: 38 } },
+    { id: 'rec-3', name: 'Fresh Curry', types: ['dinner'], macros: { calories: 580, protein: 40 } },
+    { id: 'rec-4', name: 'Fresh Pasta', types: ['dinner'], macros: { calories: 610, protein: 39 } },
+    { id: 'rec-used-1', name: 'Recent Pizza', types: ['dinner'], macros: { calories: 650, protein: 35 } },
+    { id: 'rec-used-2', name: 'Recent Burgers', types: ['dinner'], macros: { calories: 640, protein: 41 } }
   ];
 
   const now = new Date();
