@@ -1,5 +1,5 @@
 import { getState } from '../store/coreState.js';
-import store from "../store/store.js";
+import store, { setPreferences } from "../store/store.js";
 /**
  * src/views/SettingsView.js (v3.39.3)
  * Componentised Settings & Preferences View Function.
@@ -19,6 +19,17 @@ import { calculateMealSplit } from '../utils/nutritionCalculator.js';
 import { getProfileMealTargets } from '../store/coreState.js';
 
 
+
+export function getLocalTheme() {
+  try {
+    return localStorage.getItem('plateplan-appearance')
+      || localStorage.getItem('plateplan_appearance')
+      || localStorage.getItem('plateplan-theme')
+      || 'system';
+  } catch (_e) {
+    return 'system';
+  }
+}
 
 // Setup global helpers for Settings interactive elements
 if (typeof window !== 'undefined') {
@@ -55,45 +66,58 @@ if (typeof window !== 'undefined') {
     if (!input) return;
     const val = input.value.trim();
     if (!val) return;
-    
-    getState().userPrefs = getState().userPrefs || {};
-    getState().userPrefs.exclusions = getState().userPrefs.exclusions || {};
-    getState().userPrefs.exclusions.shared = getState().userPrefs.exclusions.shared || [];
-    
-    const exists = getState().userPrefs.exclusions.shared.some(x => {
+
+    const curPrefs = getState().preferences || getState().userPrefs || {};
+    const curShared = Array.isArray(curPrefs.exclusions?.shared) ? [...curPrefs.exclusions.shared] : [];
+
+    const exists = curShared.some(x => {
       const name = typeof x === 'string' ? x : (x.name || '');
       return name.toLowerCase() === val.toLowerCase();
     });
 
     if (!exists) {
-      getState().userPrefs.exclusions.shared.push({ name: val });
+      curShared.push({ name: val });
+      const updatedPrefs = {
+        ...curPrefs,
+        exclusions: { ...(curPrefs.exclusions || {}), shared: curShared }
+      };
+      setPreferences(updatedPrefs);
       input.value = '';
       renderSettingsView();
     }
   };
 
   window.handleRemoveExclusion = function(idx) {
-    if (!getState()?.userPrefs?.exclusions?.shared) return;
-    getState().userPrefs.exclusions.shared.splice(idx, 1);
+    const curPrefs = getState()?.preferences || getState()?.userPrefs || {};
+    if (!Array.isArray(curPrefs.exclusions?.shared)) return;
+    const nextShared = curPrefs.exclusions.shared.filter((_, i) => i !== idx);
+    const updatedPrefs = {
+      ...curPrefs,
+      exclusions: { ...(curPrefs.exclusions || {}), shared: nextShared }
+    };
+    setPreferences(updatedPrefs);
     renderSettingsView();
   };
 
   window.handleAutoDefaultCriterionChange = async function(val) {
     const curState = getState() || {};
-    if (!curState.settings) curState.settings = {};
-    if (!curState.userPrefs) curState.userPrefs = {};
-
-    curState.settings.autoDefaultStrategy = val;
-    curState.settings.autoDefaultCriterion = val;
-    curState.userPrefs.autoDefaultStrategy = val;
-    curState.userPrefs.autoDefaultCriterion = val;
-    if (window.Store?.setState) {
-      window.Store.setState({ settings: { ...(window.Store.getState()?.settings || {}), autoDefaultStrategy: val, autoDefaultCriterion: val } });
-    }
-    if (typeof window.saveState === 'function') window.saveState();
+    const curPrefs = curState.preferences || curState.userPrefs || {};
+    const nextSettings = {
+      ...(curState.settings || {}),
+      ...(curPrefs.settings || {}),
+      autoDefaultStrategy: val,
+      autoDefaultCriterion: val
+    };
+    const updatedPrefs = {
+      ...curPrefs,
+      autoDefaultStrategy: val,
+      autoDefaultCriterion: val,
+      settings: nextSettings
+    };
+    setPreferences(updatedPrefs);
 
     try {
-      await savePreferences({ ...curState.userPrefs, settings: curState.settings });
+      await savePreferences(updatedPrefs);
     } catch (err) {
       console.warn('[SettingsView] Failed saving auto-default strategy preference:', err);
     }
@@ -189,7 +213,7 @@ export function renderSettingsView() {
   const container = document.getElementById('view-prefs') || document.getElementById('view-settings');
   if (!container) return;
 
-  const prefs = getState()?.userPrefs || {};
+  const prefs = getState()?.preferences || getState()?.userPrefs || {};
   const settings = getState()?.settings || {};
 
   // Delegate directly to ES6 modular components
@@ -197,7 +221,7 @@ export function renderSettingsView() {
   const dietaryHtml = renderDietaryExclusionManager(prefs, settings);
   const profileHtml = renderProfileAllocationCard(prefs);
   const taperingHtml = renderFitScoreTaperingCard(prefs);
-  const systemHtml = renderSystemDisplayCard(settings.theme || 'system', 'v3.39.6 (ES6 Modern)');
+  const systemHtml = renderSystemDisplayCard(getLocalTheme(), 'v3.39.6 (ES6 Modern)');
   const macrosHtml = renderMacroTargetsForm(prefs.macroTargets);
   const fallbackHtml = renderFallbackProductsTable(prefs.fallbackProducts);
 
@@ -221,17 +245,7 @@ export function renderSettingsView() {
       saveBtn.disabled = true;
       saveBtn.textContent = 'Saving...';
 
-      getState().userPrefs = getState().userPrefs || {};
-      getState().userPrefs.diet = container.querySelector('#pp-setting-diet')?.value || 'none';
-      getState().userPrefs.glutenFree = !!container.querySelector('#pp-setting-gf')?.checked;
-      getState().userPrefs.dairyFree = !!container.querySelector('#pp-setting-df')?.checked;
-      getState().userPrefs.nutFree = !!container.querySelector('#pp-setting-nutfree')?.checked;
       const autoDefCrit = container.querySelector('#auto-default-strategy')?.value || container.querySelector('#pp-setting-auto-default-criterion')?.value || 'lowest_absolute_price';
-      getState().userPrefs.autoDefaultStrategy = autoDefCrit;
-      getState().userPrefs.autoDefaultCriterion = autoDefCrit;
-      if (!getState().settings) getState().settings = {};
-      getState().settings.autoDefaultStrategy = autoDefCrit;
-      getState().settings.autoDefaultCriterion = autoDefCrit;
 
       const profiles = {};
       ['elliott', 'chloe'].forEach(pId => {
@@ -262,17 +276,6 @@ export function renderSettingsView() {
         };
       });
 
-      getState().preferences = getState().preferences || {};
-      getState().preferences.profiles = profiles;
-      getState().userPrefs = getState().userPrefs || {};
-      getState().userPrefs.profiles = profiles;
-
-      // Legacy backwards-compatibility
-      getState().userPrefs.elliottCal = profiles.elliott.dailyKcal;
-      getState().userPrefs.elliottProt = profiles.elliott.dailyProtein;
-      getState().userPrefs.chloeCal = profiles.chloe.dailyKcal;
-      getState().userPrefs.chloeProt = profiles.chloe.dailyProtein;
-
       const nutritionTargets = {};
       for (const [pId, pData] of Object.entries(profiles)) {
         const bfK = Math.round((pData.calorieSplits.breakfast / 100) * pData.dailyKcal);
@@ -297,28 +300,41 @@ export function renderSettingsView() {
         };
       }
 
-      getState().userPrefs.nutritionTargets = nutritionTargets;
-      getState().preferences.nutritionTargets = nutritionTargets;
-
       const fitScoreParams = readFitScoreParamsFromDOM(container);
-      getState().userPrefs.fitScoreParams = fitScoreParams;
-      getState().preferences.fitScoreParams = fitScoreParams;
-      if (getState().prefs) getState().prefs.fitScoreParams = fitScoreParams;
-
-      getState().settings = getState().settings || {};
       const newTheme = container.querySelector('#pp-setting-theme')?.value || 'system';
-      getState().settings.theme = newTheme;
       applyTheme(newTheme);
 
-      console.log('[Settings v3.16.0] Saved user profiles & decoupled splits to state:', getState().userPrefs.profiles);
-      
-      // Persist to Firestore
-      await savePreferences(getState().userPrefs, getState().settings);
+      const curPrefs = getState().preferences || getState().userPrefs || {};
+      const nextSettings = {
+        ...(getState().settings || {}),
+        ...(curPrefs.settings || {}),
+        autoDefaultStrategy: autoDefCrit,
+        autoDefaultCriterion: autoDefCrit
+      };
+      delete nextSettings.theme;
+
+      const updatedPrefs = {
+        ...curPrefs,
+        diet: container.querySelector('#pp-setting-diet')?.value || 'none',
+        glutenFree: !!container.querySelector('#pp-setting-gf')?.checked,
+        dairyFree: !!container.querySelector('#pp-setting-df')?.checked,
+        nutFree: !!container.querySelector('#pp-setting-nutfree')?.checked,
+        autoDefaultStrategy: autoDefCrit,
+        autoDefaultCriterion: autoDefCrit,
+        profiles,
+        nutritionTargets,
+        fitScoreParams,
+        settings: nextSettings
+      };
+
+      setPreferences(updatedPrefs);
+
+      // Persist to Firestore (settings/preferences only; theme stays device-local in localStorage)
+      await savePreferences(updatedPrefs);
 
       // Dispatch CustomEvent to notify PlannerView and all reactive listeners
-      document.dispatchEvent(new CustomEvent('plateplan:state:preferences', { detail: getState().userPrefs }));
-      document.dispatchEvent(new CustomEvent('plateplan:state-changed', { detail: { type: 'preferences', data: getState().userPrefs } }));
-      window.dispatchEvent(new CustomEvent('plateplan:preferences-updated', { detail: getState().userPrefs }));
+      document.dispatchEvent(new CustomEvent('plateplan:state-changed', { detail: { type: 'preferences', data: updatedPrefs } }));
+      window.dispatchEvent(new CustomEvent('plateplan:preferences-updated', { detail: updatedPrefs }));
 
       if (typeof window.renderPlanner === 'function') {
         try { window.renderPlanner(); } catch(_e) {}
@@ -342,8 +358,6 @@ export function renderSettingsView() {
     themeSelect.onchange = (e) => {
       const selectedTheme = e.target.value || 'system';
       applyTheme(selectedTheme);
-      getState().settings = getState().settings || {};
-      getState().settings.theme = selectedTheme;
     };
   }
 

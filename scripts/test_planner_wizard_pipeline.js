@@ -169,9 +169,9 @@ mockInputs.forEach(input => input.onchange({ target: input }));
 const appState = getCoreState();
 assert.equal(appState.currentPlannerDays, 5, 'plannerDays updated to 5');
 assert.equal(appState.currentPlannerStartDate, '2026-11-15', 'plannerStartDate updated to 2026-11-15');
-assert.equal(appState.prefs.mealRepeatCadence.breakfast, 2, 'cadenceBreakfast updated to 2');
-assert.equal(appState.prefs.mealRepeatCadence.lunch, 3, 'cadenceLunch updated to 3');
-assert.equal(appState.prefs.mealRepeatCadence.dinner, 4, 'cadenceDinner updated to 4');
+assert.equal(appState.preferences.mealPlanSettings.mealRepeatCadence.breakfast, 2, 'cadenceBreakfast updated to 2');
+assert.equal(appState.preferences.mealPlanSettings.mealRepeatCadence.lunch, 3, 'cadenceLunch updated to 3');
+assert.equal(appState.preferences.mealPlanSettings.mealRepeatCadence.dinner, 4, 'cadenceDinner updated to 4');
 assert.equal(reRenderCount, 5, 'onRender called for each parameter change');
 console.log('✅ Test 6 Passed: bindConstraintEvents correctly handles all parameter and cadence changes.\n');
 

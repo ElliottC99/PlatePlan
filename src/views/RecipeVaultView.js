@@ -13,7 +13,7 @@ import * as VaultFilterToolbar from '../components/vault/VaultFilterToolbar.js';
 import { calculateMealFitScore } from '../utils/fitScoreCalculator.js';
 import { getSortedRecipes } from '../services/FitScoreService.js';
 import { formatRecipeIngredientRow, renderRecipeIngredientsListHTML } from '../components/recipe/RecipeDetailModalUI.js';
-import { subscribe } from '../store/store.js';
+import { subscribe, setPreferences } from '../store/store.js';
 import { findDuplicateRecipeClusters, mergeDuplicateRecipeCluster } from '../services/RecipeFirestoreRepository.js';
 import { normalizeSearchText, tokenizeSearchQuery, matchesSearchQuery } from '../utils/searchUtils.js';
 import { escapeHtml, escapeAttr } from '../utils/stringUtils.js';
@@ -24,19 +24,20 @@ let currentRecipeSearchQuery = '';
 
 export function hasVariantFavoritingInitialized() {
   const state = getState() || {};
-  const prefs = state.userPrefs || state.prefs || {};
+  const prefs = state.preferences || state.userPrefs || state.prefs || {};
   const list = prefs.favouriteVariantIds || prefs.favoriteVariantIds;
   return Array.isArray(list);
 }
 
 export function ensureVariantFavoritingPrefs() {
   const state = getState() || {};
-  if (!state.prefs) state.prefs = {};
-  if (!state.userPrefs) state.userPrefs = state.prefs;
-  
-  const prefs = state.userPrefs;
-  const existing = prefs.favouriteVariantIds || prefs.favoriteVariantIds;
-  
+  if (!state.preferences) state.preferences = {};
+  const prefs = state.preferences;
+  const existing = prefs.favouriteVariantIds
+    || prefs.favoriteVariantIds
+    || state.userPrefs?.favouriteVariantIds
+    || state.userPrefs?.favoriteVariantIds;
+
   if (!Array.isArray(existing)) {
     prefs.favouriteVariantIds = (state.recipes || [])
       .filter(r => r?.id && (r.isFavourite || r.isFavorite))
@@ -44,10 +45,8 @@ export function ensureVariantFavoritingPrefs() {
   } else {
     prefs.favouriteVariantIds = existing;
   }
-  
-  state.prefs.favouriteVariantIds = prefs.favouriteVariantIds;
-  state.prefs.favoriteVariantIds = prefs.favouriteVariantIds;
-  
+
+  state.userPrefs = prefs;
   return prefs.favouriteVariantIds;
 }
 
@@ -64,26 +63,30 @@ export async function toggleRecipeFavourite(recipeId, event, variantKey = 'origi
   }
   const r = (getState()?.recipes || []).find(x => x.id === recipeId);
   if (!r) return;
-  const list = ensureVariantFavoritingPrefs();
+  const currentList = [...ensureVariantFavoritingPrefs()];
   const key = `${recipeId}_${variantKey}`;
-  const idx = list.indexOf(key);
+  const idx = currentList.indexOf(key);
   const willBeFav = (idx === -1);
   if (willBeFav) {
-    list.push(key);
+    currentList.push(key);
   } else {
-    list.splice(idx, 1);
+    currentList.splice(idx, 1);
   }
-  const isNowFav = isRecipeVariantFavourite(r.id, 'original') || isRecipeVariantFavourite(r.id, 'enhanced');
+  const updatedPrefs = {
+    ...(getState()?.preferences || {}),
+    favouriteVariantIds: currentList
+  };
+  setPreferences(updatedPrefs);
+
+  const isNowFav = currentList.includes(`${r.id}_original`) || currentList.includes(`${r.id}_enhanced`);
   r.isFavourite = isNowFav;
   r.isFavorite = isNowFav;
   r.updatedAt = new Date().toISOString();
 
-  if (getState()?.userPrefs) {
-    try {
-      await savePreferences(getState().userPrefs, getState().settings || {});
-    } catch (e) {
-      console.warn('[RecipeVault v3.8.6] Failed to save favorite preferences:', e);
-    }
+  try {
+    await savePreferences(updatedPrefs);
+  } catch (e) {
+    console.warn('[RecipeVault] Failed to save favourite preferences:', e);
   }
 
   document.dispatchEvent(new CustomEvent('plateplan:state:recipes', { detail: getState()?.recipes }));
