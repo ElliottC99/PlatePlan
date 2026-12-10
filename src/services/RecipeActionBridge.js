@@ -52,14 +52,13 @@ export function routeRecipeAction(actionName, target, event, parseArgsString) {
     return true;
   }
 
-  // Fit score details modal
-  if (normalizedAction === 'open-fit-details' || normalizedAction.includes('openvaultfitdetails')) {
+  // Fit score pill -> open Recipe Detail preview modal
+  if (normalizedAction === 'open-fit-details') {
     const args = parseArgsString(actionName);
-    const recipeId = ds.recipeId || ds.id || args[1];
+    const recipeId = ds.recipeId || ds.id || args[1] || args[0];
     const variant = ds.variant || args[2] || 'original';
-    const person = ds.person || args[3] || 'e';
-    if (typeof window.openVaultFitDetails === 'function') {
-      window.openVaultFitDetails(target, recipeId, variant, person);
+    if (recipeId && typeof window.openRecipePreview === 'function') {
+      window.openRecipePreview(recipeId, variant);
     }
     return true;
   }

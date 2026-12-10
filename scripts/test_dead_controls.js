@@ -232,10 +232,10 @@ check('no dead controls on the Pantry, Product Bank and planner screens', () => 
 check('no dead controls in header, mobile navigation, vault toolbar, action sheet, today swap modal, recipe detail modal, or shopping toolbar', () => {
   const html = read('index.html');
   const headerStart = html.indexOf('<header class="app-header">');
-  const viewAddStart = html.indexOf('<div id="view-add"');
-  assert.ok(headerStart > 0 && viewAddStart > headerStart, 'index.html has header through view-vault');
+  const viewIngStart = html.indexOf('<div id="view-ingredients"');
+  assert.ok(headerStart > 0 && viewIngStart > headerStart, 'index.html has header through view-vault');
   const extraFiles = [
-    { name: 'index.html (header, nav, today, search, vault)', text: html.slice(headerStart, viewAddStart), lineBase: lineOf(html, headerStart) - 1 },
+    { name: 'index.html (header, nav, today, vault)', text: html.slice(headerStart, viewIngStart), lineBase: lineOf(html, headerStart) - 1 },
     ...['src/components/navigation/ActionSheetUI.js',
       'src/components/today/TodaySwapMealModalUI.js',
       'src/components/shopping/ShoppingBatchToolbar.js']

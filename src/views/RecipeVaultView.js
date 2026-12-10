@@ -172,8 +172,7 @@ export function renderRecipeGrid(recipesToRender) {
       } else if (action === 'open-enhanced-recipe-actions') {
         if (typeof window.openEnhancedRecipeActions === 'function') window.openEnhancedRecipeActions(e, recipeId);
       } else if (action === 'open-fit-details') {
-        const person = target.dataset.person;
-        if (typeof window.openVaultFitDetails === 'function') window.openVaultFitDetails(target, recipeId, variant, person);
+        if (typeof window.openRecipePreview === 'function') window.openRecipePreview(recipeId, variant);
       }
     });
     list.setAttribute('data-delegated', 'true');
