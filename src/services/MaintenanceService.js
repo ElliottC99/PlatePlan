@@ -556,15 +556,86 @@ export async function sanitizeStoredAliasesAndItemWeights(options = {}) {
 
 export const sanitizeStoredIngredientAliases = sanitizeStoredAliasesAndItemWeights;
 
+/**
+ * Automatically combines overly fragmented method steps (> 10 steps -> ~7 steps verbatim)
+ * across existing recipes (both original and enhanced variants) and persists updated recipes.
+ * Idempotent: once combined (<= 8 steps), subsequent boots make zero writes.
+ */
+export async function migrateVerboseRecipeMethodSteps(options = {}) {
+  const isDryRun = Boolean(options.dryRun);
+  const state = (typeof window !== 'undefined' && typeof getState === 'function' ? getState() : {}) || {};
+  const recipes = Array.isArray(options.recipes) ? options.recipes : (Array.isArray(state.recipes) ? state.recipes : []);
+  if (!recipes.length) return { success: true, updatedCount: 0, updatedRecipes: [] };
+
+  const { normalizeMethodSteps, combineVerboseMethodSteps } = await import('../utils/stringUtils.js');
+  const changedRecipes = [];
+  const updatedRecipes = recipes.map(r => {
+    if (!r || typeof r !== 'object') return r;
+    let modified = false;
+    let next = { ...r };
+
+    const origSteps = normalizeMethodSteps(r);
+    if (origSteps.length > 10) {
+      const combined = combineVerboseMethodSteps(origSteps, { triggerThreshold: 10, targetMax: 7 });
+      if (combined.length < origSteps.length) {
+        next.methodSteps = combined;
+        next.instructions = combined;
+        next.method = combined;
+        if ('steps' in next) next.steps = combined;
+        modified = true;
+      }
+    }
+
+    if (r.enhanced && typeof r.enhanced === 'object') {
+      const enhSteps = normalizeMethodSteps(r.enhanced);
+      if (enhSteps.length > 10) {
+        const combinedEnh = combineVerboseMethodSteps(enhSteps, { triggerThreshold: 10, targetMax: 7 });
+        if (combinedEnh.length < enhSteps.length) {
+          next.enhanced = {
+            ...r.enhanced,
+            methodSteps: combinedEnh,
+            instructions: combinedEnh,
+            method: combinedEnh,
+            ...('steps' in r.enhanced ? { steps: combinedEnh } : {})
+          };
+          modified = true;
+        }
+      }
+    }
+
+    if (modified) {
+      next.updatedAt = new Date().toISOString();
+      changedRecipes.push(next);
+      return next;
+    }
+    return r;
+  });
+
+  if (changedRecipes.length > 0 && !isDryRun) {
+    setRecipes(updatedRecipes);
+    if (getState()) getState().recipes = updatedRecipes;
+    try {
+      await batchUpdateRecipesInDb(changedRecipes);
+      console.log(`[MaintenanceService] Combined verbose method steps (>10 -> <=7) on ${changedRecipes.length} recipe(s).`);
+    } catch (err) {
+      console.warn('[MaintenanceService] Failed persisting combined method steps:', err);
+    }
+  }
+
+  return { success: true, updatedCount: changedRecipes.length, updatedRecipes: changedRecipes };
+}
+
 if (typeof window !== 'undefined') {
   window.MaintenanceService = {
     alignAllFitScores,
     recalculateAllRecipeMacros,
     migrateLegacyRecipeProductBindings,
-    sanitizeStoredAliasesAndItemWeights
+    sanitizeStoredAliasesAndItemWeights,
+    migrateVerboseRecipeMethodSteps
   };
   window.alignAllFitScores = alignAllFitScores;
   window.recalculateAllRecipeMacros = recalculateAllRecipeMacros;
   window.migrateLegacyRecipeProductBindings = migrateLegacyRecipeProductBindings;
   window.sanitizeStoredAliasesAndItemWeights = sanitizeStoredAliasesAndItemWeights;
+  window.migrateVerboseRecipeMethodSteps = migrateVerboseRecipeMethodSteps;
 }

@@ -5,6 +5,7 @@
  */
 
 import { toTitleCase, parseIngredientString, matchIngredientTaxonomy } from './RecipeIngredientParser.js';
+import { combineVerboseMethodSteps } from '../utils/stringUtils.js';
 
 const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -703,7 +704,10 @@ export function parseSingleRecipeText(block, ingredientsBank = []) {
   }
 
   const rawSteps = unpackCollapsedSteps(rawMethodText);
-  const methodSteps = rawSteps.map(s => s.replace(/^\d+[\.\)]\s*/, '').trim()).filter(Boolean);
+  const methodSteps = combineVerboseMethodSteps(
+    rawSteps.map(s => s.replace(/^\d+[\.\)]\s*/, '').trim()).filter(Boolean),
+    { triggerThreshold: 10, targetMax: 7 }
+  );
 
   const cleanTitle = toTitleCase(title);
   let inferredMeal = 'Dinner';
@@ -790,7 +794,8 @@ function reallocateGroupedInstructions(rawText, parsedRecipes) {
       }
 
       if (captured.length > 0) {
-        const steps = captured.join('\n').trim().split(/(?:\n\s*\n|\n(?=\d+[\.\)]\s+))/g).map(s => s.replace(/^\d+[\.\)]\s*/, '').trim()).filter(Boolean);
+        const rawSteps = captured.join('\n').trim().split(/(?:\n\s*\n|\n(?=\d+[\.\)]\s+))/g).map(s => s.replace(/^\d+[\.\)]\s*/, '').trim()).filter(Boolean);
+        const steps = combineVerboseMethodSteps(rawSteps);
         if (steps.length > 0) {
           recipe.instructions = steps;
           recipe.methodSteps = steps;

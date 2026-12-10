@@ -1,4 +1,4 @@
-import { convertToStrictUnit } from './UnitConversionService.js';
+import { convertToStrictUnit, resolveSwapWeightOrVolume } from './UnitConversionService.js';
 import { getState } from '../store/store.js';
 import { showCustomConfirm, showCustomCopyModal } from '../components/ui/DialogHelpers.js';
 import { resolveDynamicProductForIngredient } from './PantryTaxonomyService.js';
@@ -244,19 +244,19 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
     // 1. Unscoped global manual swaps (keys without ':')
     for (const [k, v] of Object.entries(planSubstitutions)) {
       if (!v || k.includes(':')) continue;
-      slotManualOverrides[k] = typeof v === 'object' ? (v.productId || v.id) : v;
+      slotManualOverrides[k] = v;
     }
     // 2. Event-scoped manual swaps (iterate lowest-to-highest priority so candidateEventIds[0] wins, matching line lookup precedence)
     for (const evId of [...candidateEventIds].reverse()) {
       const prefix = `${evId}:`;
       for (const [k, v] of Object.entries(planSubstitutions)) {
         if (!v || !k.startsWith(prefix)) continue;
-        slotManualOverrides[k.slice(prefix.length)] = typeof v === 'object' ? (v.productId || v.id) : v;
+        slotManualOverrides[k.slice(prefix.length)] = v;
       }
     }
     for (const [k, v] of Object.entries(instanceProductOverrides)) {
       if (!v) continue;
-      slotManualOverrides[k] = typeof v === 'object' ? (v.productId || v.id) : v;
+      slotManualOverrides[k] = v;
     }
 
     const solvedForSlot = (productsBank.length > 0 && typeof solveOptimalRecipeProducts === 'function')
@@ -304,18 +304,32 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
       // Manual swaps only (instanceProductOverrides > scoped plan.substitutions > global plan.substitutions).
       // Automatic picks always come live from solveOptimalRecipeProducts so Pantry/Recipe fixes propagate immediately.
       let overriddenProductId = null;
+      let matchedSubMeta = null;
       for (const evId of candidateEventIds) {
         for (const k of lookupKeys) {
-          if (instanceProductOverrides?.[k]) { overriddenProductId = instanceProductOverrides[k]; break; }
+          if (instanceProductOverrides?.[k]) {
+            const ov = instanceProductOverrides[k];
+            overriddenProductId = typeof ov === 'object' ? (ov.productId || ov.id) : ov;
+            matchedSubMeta = typeof ov === 'object' ? ov : null;
+            break;
+          }
           const scopedSub = planSubstitutions?.[`${evId}:${k}`];
-          if (scopedSub) { overriddenProductId = typeof scopedSub === 'object' ? (scopedSub.productId || scopedSub.id) : scopedSub; break; }
+          if (scopedSub) {
+            overriddenProductId = typeof scopedSub === 'object' ? (scopedSub.productId || scopedSub.id) : scopedSub;
+            matchedSubMeta = typeof scopedSub === 'object' ? scopedSub : null;
+            break;
+          }
         }
         if (overriddenProductId) break;
       }
       if (!overriddenProductId) {
         for (const k of globalLookupKeys) {
           const globalSub = planSubstitutions?.[k];
-          if (globalSub) { overriddenProductId = typeof globalSub === 'object' ? (globalSub.productId || globalSub.id) : globalSub; break; }
+          if (globalSub) {
+            overriddenProductId = typeof globalSub === 'object' ? (globalSub.productId || globalSub.id) : globalSub;
+            matchedSubMeta = typeof globalSub === 'object' ? globalSub : null;
+            break;
+          }
         }
       }
 
@@ -367,8 +381,28 @@ export function aggregateShoppingListFromPlan(plan = null, state = null, maybeIn
       const rawUnit = String(ing.unit || '').trim();
 
       const strict = convertToStrictUnit(rawQty, rawUnit, rawName);
-      const slotQty = strict.qty * scaleMultiplier;
-      const canonicalUnit = strict.unit || 'qty';
+      let slotQty = strict.qty * scaleMultiplier;
+      let canonicalUnit = strict.unit || 'qty';
+
+      if (overriddenProduct && matchedSubMeta?.convertToWeightVolume) {
+        const baselineProd = resolveDynamicProductForIngredient(ing, {
+          products: productsBank,
+          ingredients: ingredientsBank,
+          preferences: appState.preferences || appState.settings || {}
+        });
+        const converted = resolveSwapWeightOrVolume({
+          qty: rawQty * scaleMultiplier,
+          unit: rawUnit || canonicalUnit,
+          ingredientName: rawName,
+          originalProduct: baselineProd,
+          sourceItemWeightG: matchedSubMeta.sourceItemWeightG || 0,
+          targetProduct: overriddenProduct
+        });
+        if (converted.converted && converted.qty > 0) {
+          slotQty = converted.qty;
+          canonicalUnit = converted.unit;
+        }
+      }
 
       // Combine same product across different recorded units into one shopping list row
       const key = String(resolvedId).toLowerCase().replace(/\s+/g, '_');
