@@ -271,12 +271,12 @@ export function selectAndSwapRecipe(recipeId, variant = 'original') {
 
   if (isShared) {
     const meal = getMealTypeFromSlotKey(slotKey) || 'dinner';
-    // One cooking event for both people, as generateMealPlan builds a shared meal.
-    const slot = makePlanSlot(recipeId, variant);
+    // One cooking event for both people, marked pinned so Rebalance Unlocked respects manual swaps.
+    const slot = { ...makePlanSlot(recipeId, variant), pinned: true, isPinned: true };
     plan.slots[day][meal + 'E'] = slot;
     plan.slots[day][meal + 'C'] = { ...slot };
   } else {
-    plan.slots[day][slotKey] = makePlanSlot(recipeId, variant);
+    plan.slots[day][slotKey] = { ...makePlanSlot(recipeId, variant), pinned: true, isPinned: true };
   }
 
   const toast = (m, type) => { if (typeof window.showPlatePlanToast === 'function') window.showPlatePlanToast(m, type); };

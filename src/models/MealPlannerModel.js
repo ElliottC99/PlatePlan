@@ -205,7 +205,8 @@ export function stripPlanPayload(rawInput) {
         recipeId: String(g.recipeId || ''),
         mealType: String(g.mealType || ''),
         days: Array.isArray(g.days) ? g.days.map(Number) : [],
-        servings: Number(g.servings || 0)
+        servings: Number(g.servings || 0),
+        ...(g.instanceId ? { instanceId: String(g.instanceId) } : {})
       }))
     : [];
 

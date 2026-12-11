@@ -202,6 +202,11 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
+  if (normalizedAction === 'rebalance-unlocked-plan') {
+    import('../views/PlannerView.js').then(m => m.rebalanceCurrentDraftPlan?.());
+    return true;
+  }
+
   if (normalizedAction === 'open-planner-view') {
     showView('planner');
     return true;

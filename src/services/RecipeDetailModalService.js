@@ -9,13 +9,14 @@ import { renderRecipeDetailModalContent, formatRecipeIngredientRow, renderRecipe
 import { isRecipeVariantFavourite } from '../views/RecipeVaultView.js';
 import { calculateMealFitScore, getFitScoreTierMeta, extractRecipeMacros } from '../utils/fitScoreCalculator.js';
 import { resolveMealSplitPercentages } from '../utils/nutritionCalculator.js';
-import { getState, setRecipes, updateRecipeInStore } from '../store/store.js';
+import { getState, setRecipes, updateRecipeInStore, setCurrentPlan } from '../store/store.js';
 import { resolveHouseholdProfileTargets } from '../store/coreState.js';
-import { normalizeMethodSteps } from '../utils/stringUtils.js';
-import { solveOptimalRecipeProducts, buildRecipeLineKeys } from './RecipeProductSolver.js';
+import { normalizeMethodSteps, escapeHtml } from '../utils/stringUtils.js';
+import { solveOptimalRecipeProducts, buildRecipeLineKeys, invalidateSolverCache } from './RecipeProductSolver.js';
 import { extractSlotProductOverrides } from './MealPlanGeneratorService.js';
 import { openEnhancementModal } from '../components/recipe/RecipeEnhancementModalUI.js';
-import { saveRecipe } from './HouseholdRepository.js';
+import { saveRecipe, saveCurrentPlan } from './HouseholdRepository.js';
+import { matchesSearchQuery } from '../utils/searchUtils.js';
 
 let previewState = {
   recipe: null,
@@ -25,10 +26,66 @@ let previewState = {
   servingMode: 'both',
   mealType: 'all',
   targetServes: 2,
-  singleServes: 1
+  singleServes: 1,
+  cookModeActive: false,
+  checkedSteps: new Set(),
+  batchViewMode: 'batch'
 };
 
+let activeWakeLock = null;
+
+async function syncWakeLock(enable) {
+  try {
+    if (enable) {
+      if (typeof navigator !== 'undefined' && navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+        if (!activeWakeLock) {
+          activeWakeLock = await navigator.wakeLock.request('screen');
+          activeWakeLock.addEventListener?.('release', () => { activeWakeLock = null; });
+        }
+      }
+    } else if (activeWakeLock) {
+      await activeWakeLock.release();
+      activeWakeLock = null;
+    }
+  } catch (_err) {
+    activeWakeLock = null;
+  }
+}
+
+export function findActivePrepGroup(plan, { instanceId = null, recipeId = null, mealType = 'all', dayKey = null } = {}) {
+  if (!plan || !Array.isArray(plan.mealPrepGroups) || plan.mealPrepGroups.length === 0) return null;
+  let dayNum = null;
+  if (dayKey) {
+    if (plan.dayDates && typeof plan.dayDates === 'object') {
+      for (const [k, v] of Object.entries(plan.dayDates)) {
+        if (String(v) === String(dayKey)) {
+          dayNum = parseInt(String(k).replace(/\D/g, ''), 10) || null;
+          break;
+        }
+      }
+    }
+    if (!dayNum) {
+      const parsed = parseInt(String(dayKey).replace(/\D/g, ''), 10);
+      if (Number.isFinite(parsed) && parsed > 0) dayNum = parsed;
+    }
+  }
+
+  return plan.mealPrepGroups.find(g => {
+    if (!g || !Array.isArray(g.days) || g.days.length <= 1) return false;
+    if (instanceId && g.instanceId && String(g.instanceId) === String(instanceId)) return true;
+    if (recipeId && String(g.recipeId) === String(recipeId)) {
+      const mtMatch = !mealType || mealType === 'all' || String(g.mealType || '').toLowerCase() === String(mealType).toLowerCase();
+      const dayMatch = !dayNum || g.days.includes(dayNum);
+      return mtMatch && dayMatch;
+    }
+    return false;
+  }) || null;
+}
+
 export function closeRecipePreview() {
+  syncWakeLock(false);
+  previewState.cookModeActive = false;
+  previewState.checkedSteps = new Set();
   const modalWrap = document.getElementById('view-modal-wrap');
   if (modalWrap) {
     modalWrap.classList.remove('open');
@@ -37,6 +94,163 @@ export function closeRecipePreview() {
   if (typeof window !== 'undefined') {
     window.previewBaseRecipe = null;
   }
+}
+
+export function toggleCookMode() {
+  previewState.cookModeActive = !previewState.cookModeActive;
+  syncWakeLock(previewState.cookModeActive);
+  renderRecipePreview();
+}
+
+export function toggleCookStep(stepIdx) {
+  const idx = parseInt(stepIdx, 10);
+  if (isNaN(idx)) return;
+  if (!(previewState.checkedSteps instanceof Set)) previewState.checkedSteps = new Set();
+  if (previewState.checkedSteps.has(idx)) previewState.checkedSteps.delete(idx);
+  else previewState.checkedSteps.add(idx);
+  const scrollBody = typeof document !== 'undefined' ? document.querySelector('#view-modal-wrap .recipe-view-scroll-body') : null;
+  const savedScrollTop = scrollBody ? scrollBody.scrollTop : 0;
+  renderRecipePreview();
+  const nextScrollBody = typeof document !== 'undefined' ? document.querySelector('#view-modal-wrap .recipe-view-scroll-body') : null;
+  if (nextScrollBody && savedScrollTop > 0) nextScrollBody.scrollTop = savedScrollTop;
+}
+
+export function toggleBatchVsSingleServes() {
+  const state = (typeof window !== 'undefined' ? getState() : {}) || {};
+  const prepGroup = findActivePrepGroup(state.currentPlan, {
+    instanceId: previewState.instanceId,
+    recipeId: previewState.recipe?.id,
+    mealType: previewState.mealType,
+    dayKey: previewState.dayKey
+  });
+  if (!prepGroup) return;
+  const isSinglePerson = previewState.servingMode === 'elliott' || previewState.servingMode === 'e'
+    || previewState.servingMode === 'chloe' || previewState.servingMode === 'c';
+  const singleDefault = isSinglePerson ? 1 : 2;
+  if (previewState.batchViewMode === 'batch') {
+    previewState.batchViewMode = 'single';
+    previewState.targetServes = singleDefault;
+    if (isSinglePerson) previewState.singleServes = 1;
+  } else {
+    previewState.batchViewMode = 'batch';
+    const batchServes = Number(prepGroup.servings) || singleDefault;
+    previewState.targetServes = batchServes;
+    if (isSinglePerson) previewState.singleServes = batchServes;
+  }
+  renderRecipePreview();
+}
+
+export async function applyCookFridgeSwap(lineKey, product) {
+  const state = (typeof window !== 'undefined' ? getState() : {}) || {};
+  const plan = state.currentPlan;
+  if (!plan || !lineKey) return false;
+  const personSuffix = (previewState.servingMode === 'elliott' || previewState.servingMode === 'e') ? 'E'
+    : ((previewState.servingMode === 'chloe' || previewState.servingMode === 'c') ? 'C' : '');
+  const eventId = previewState.instanceId
+    || (previewState.dayKey && previewState.mealType && previewState.mealType !== 'all'
+      ? `${previewState.dayKey}_${previewState.mealType}${personSuffix}`
+      : null);
+  if (!eventId) return false;
+
+  const updatedPlan = JSON.parse(JSON.stringify(plan));
+  updatedPlan.substitutions = updatedPlan.substitutions || {};
+  const subKey = `${eventId}:${lineKey}`;
+  if (product && product.id) {
+    updatedPlan.substitutions[subKey] = {
+      productId: product.id,
+      productName: product.name || '',
+      brand: product.brand || '',
+      price: Number(product.price || 0),
+      timestamp: Date.now()
+    };
+  } else {
+    delete updatedPlan.substitutions[subKey];
+  }
+
+  setCurrentPlan(updatedPlan);
+  invalidateSolverCache();
+  try { await saveCurrentPlan(updatedPlan); } catch (_err) {}
+  renderRecipePreview();
+  if (typeof window !== 'undefined') {
+    if (typeof window.renderToday === 'function') { try { window.renderToday(); } catch (_e) {} }
+    if (typeof window.showPlatePlanToast === 'function') {
+      window.showPlatePlanToast(
+        product ? `🍳 Logged fridge swap: ${product.name} (Today updated, Vault untouched)` : '↩️ Cleared stove-side swap',
+        'success'
+      );
+    }
+  }
+  return true;
+}
+
+export function openCookFridgeSwapPicker(lineKey, ingName = '') {
+  if (typeof document === 'undefined' || !lineKey) return;
+  const state = getState() || {};
+  const products = Array.isArray(state.products) ? state.products : [];
+  let picker = document.getElementById('cook-fridge-swap-wrap');
+  if (!picker) {
+    picker = document.createElement('div');
+    picker.id = 'cook-fridge-swap-wrap';
+    picker.className = 'modal-wrap open';
+    picker.style.cssText = 'position:fixed;inset:0;z-index:56000;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    document.body.appendChild(picker);
+  }
+  picker.innerHTML = `
+    <div class="modal" style="background:var(--surface,#fff);border-radius:16px;max-width:440px;width:100%;max-height:78vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 44px rgba(0,0,0,0.3);border:1px solid var(--border,#ddd);">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--border,#eee);display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--tint-color,#0f766e);">Stove-Side Fridge Swap</div>
+          <div style="font-size:15px;font-weight:700;color:var(--text,#111);">Used something else for "${escapeHtml(ingName || 'ingredient')}"?</div>
+        </div>
+        <button type="button" id="btn-close-fridge-swap" style="width:28px;height:28px;border-radius:50%;border:none;background:var(--surface2,#f3f4f6);cursor:pointer;font-size:16px;">&times;</button>
+      </div>
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border,#eee);">
+        <input type="text" id="cook-fridge-swap-search" placeholder="Search Pantry product you used..." autocomplete="off" style="width:100%;padding:8px 10px;border:1px solid var(--border,#ccc);border-radius:8px;font-size:13px;background:var(--surface,#fff);color:var(--text,#111);box-sizing:border-box;" />
+      </div>
+      <div id="cook-fridge-swap-list" style="overflow-y:auto;flex:1;padding:6px 0;"></div>
+      <div style="padding:10px 16px;border-top:1px solid var(--border,#eee);display:flex;justify-content:space-between;align-items:center;">
+        <button type="button" id="btn-clear-fridge-swap" class="btn sm ghost" style="font-size:12px;">Reset to Original</button>
+        <span style="font-size:11px;color:var(--text2,#666);">Updates Today only · Vault untouched</span>
+      </div>
+    </div>
+  `;
+
+  const closePicker = () => picker.remove();
+  picker.onclick = (e) => { if (e.target === picker) closePicker(); };
+  picker.querySelector('#btn-close-fridge-swap').onclick = closePicker;
+  picker.querySelector('#btn-clear-fridge-swap').onclick = async () => {
+    closePicker();
+    await applyCookFridgeSwap(lineKey, null);
+  };
+
+  const listEl = picker.querySelector('#cook-fridge-swap-list');
+  const searchEl = picker.querySelector('#cook-fridge-swap-search');
+  const renderList = (q = '') => {
+    const matches = products
+      .filter(p => p && p.id && (!q.trim() || matchesSearchQuery(q, [p.name, p.brand, p.category])))
+      .slice(0, 30);
+    listEl.innerHTML = matches.length
+      ? matches.map((p, idx) => `
+          <div class="cook-fridge-opt" data-idx="${idx}" style="padding:9px 16px;cursor:pointer;border-bottom:1px solid var(--border,#f1f5f9);display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:13px;font-weight:600;color:var(--text,#111);">${escapeHtml(p.name)}</div>
+              <div style="font-size:11px;color:var(--text2,#666);">${escapeHtml(p.brand || p.category || 'Pantry')}</div>
+            </div>
+            <div style="font-size:11.5px;font-weight:600;color:var(--text2,#555);white-space:nowrap;">${Math.round(Number(p.cal || p.kcal || p.calories || 0))} kcal · ${Math.round(Number(p.prot || p.protein || 0))}g P</div>
+          </div>
+        `).join('')
+      : '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text2,#666);">No matching Pantry products found.</div>';
+    listEl.querySelectorAll('.cook-fridge-opt').forEach(row => {
+      row.onclick = async () => {
+        const chosen = matches[parseInt(row.dataset.idx, 10)];
+        closePicker();
+        if (chosen) await applyCookFridgeSwap(lineKey, chosen);
+      };
+    });
+  };
+  searchEl.oninput = () => renderList(searchEl.value);
+  renderList('');
+  setTimeout(() => searchEl.focus(), 30);
 }
 
 export function switchViewTab(tabKey = 'original') {
@@ -248,22 +462,52 @@ export function renderRecipePreview() {
         ...(planOverrides ? { productOverrides: planOverrides } : {})
       })
     : null;
+  const isPlannedMealContext = Boolean(previewState.instanceId || previewState.dayKey);
+  const builtLineKeys = buildRecipeLineKeys(flatForSolve);
   const solveContext = solvedResult
-    ? { solvedResult, lineKeys: buildRecipeLineKeys(flatForSolve), manualOverrides: planOverrides }
-    : null;
+    ? { solvedResult, lineKeys: builtLineKeys, manualOverrides: planOverrides, allowFridgeSwap: isPlannedMealContext }
+    : (isPlannedMealContext ? { lineKeys: builtLineKeys, manualOverrides: planOverrides, allowFridgeSwap: true } : null);
   previewState.solveContext = solveContext;
 
   const ingredientsHtml = renderRecipeIngredientsListHTML(ingredients, state, scaleMultiplier, sections, solveContext);
 
-  // Render method steps
+  // Build Meal Prep Batch Banner when tonight is part of a multi-day batch run
+  const activePrepGroup = isPlannedMealContext
+    ? findActivePrepGroup(state.currentPlan, {
+        instanceId: previewState.instanceId,
+        recipeId: r.id,
+        mealType,
+        dayKey: previewState.dayKey
+      })
+    : null;
+  const isSinglePersonBanner = previewState.servingMode === 'elliott' || previewState.servingMode === 'e'
+    || previewState.servingMode === 'chloe' || previewState.servingMode === 'c';
+  const singleBannerServes = isSinglePersonBanner ? 1 : 2;
+  const servingModeBannerHtml = activePrepGroup
+    ? `<div style="margin-bottom:12px;padding:10px 14px;border-radius:12px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div style="font-size:12.5px;color:var(--text,#1c1917);line-height:1.4;">
+          <strong>🍲 Meal Prep Batch:</strong> ${previewState.batchViewMode === 'batch'
+            ? `cooking <strong>${activePrepGroup.servings} portions</strong> — covers ${activePrepGroup.days.map(d => `Day ${d}`).join(' + ')} (${escapeHtml(activePrepGroup.mealType || mealType)}).`
+            : `viewing single-meal portions (${singleBannerServes} srv) — full batch is ${activePrepGroup.servings} portions across ${activePrepGroup.days.length} days.`}
+        </div>
+        <button type="button" class="btn xs ghost" data-action="toggle-batch-vs-single-serves" style="font-size:11.5px;font-weight:700;white-space:nowrap;">
+          ${previewState.batchViewMode === 'batch' ? `Show Single Meal (${singleBannerServes} srv)` : `Show Full Batch (${activePrepGroup.servings} srv)`}
+        </button>
+      </div>`
+    : '';
+
+  // Render method steps (tappable checkoffs when Cook Mode is active)
   const steps = normalizeMethodSteps(activeR, r);
+  const isCook = Boolean(previewState.cookModeActive);
+  const checkedSet = previewState.checkedSteps instanceof Set ? previewState.checkedSteps : new Set();
   const methodHtml = steps.length ? `
     <div class="recipe-view-method-list" style="display:flex;flex-direction:column;gap:10px">
       ${steps.map((st, i) => {
         const text = typeof st === 'string' ? st : (st.instruction || st.text || JSON.stringify(st));
+        const isDone = isCook && checkedSet.has(i);
         return `
-          <div class="recipe-method-step-card">
-            <span class="step-num">${i + 1}</span>
+          <div class="recipe-method-step-card${isDone ? ' is-step-done' : ''}" ${isCook ? `data-action="toggle-cook-step" data-step-idx="${i}" style="cursor:pointer;opacity:${isDone ? '0.55' : '1'};text-decoration:${isDone ? 'line-through' : 'none'};border:${isDone ? '1px solid #16a34a' : '1px solid var(--border,#e5e5e5)'};"` : ''}>
+            <span class="step-num">${isDone ? '✓' : (i + 1)}</span>
             <div>${text}</div>
           </div>
         `;
@@ -344,6 +588,10 @@ export function renderRecipePreview() {
     singleServes: previewState.singleServes,
     mealType,
     baseServes,
+    instanceId: previewState.instanceId,
+    dayKey: previewState.dayKey,
+    cookModeActive: Boolean(previewState.cookModeActive),
+    servingModeBannerHtml,
     sourceHtml,
     notes: String(activeR.notes ?? r.notes ?? '').trim(),
     ingredientsHtml,
@@ -393,7 +641,13 @@ export function openRecipePreview(recipeId, instanceOrTab = 'original', variantA
   previewState.targetServes = (Number.isFinite(parsedOverrideServes) && parsedOverrideServes > 0)
     ? parsedOverrideServes
     : (Number(found.serves ?? 2) || 2);
-  previewState.singleServes = 1;
+  previewState.singleServes = (resolvedServingMode !== 'both' && Number.isFinite(parsedOverrideServes) && parsedOverrideServes > 0)
+    ? parsedOverrideServes
+    : 1;
+  previewState.cookModeActive = false;
+  previewState.checkedSteps = new Set();
+  previewState.batchViewMode = 'batch';
+  syncWakeLock(false);
 
   if (typeof window !== 'undefined') {
     window.previewBaseRecipe = found;
