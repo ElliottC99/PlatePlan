@@ -160,15 +160,51 @@ export function renderState1AManual() {
 }
 
 export function renderState1BBulk() {
+  const images = Array.isArray(wizardState.pendingImages) ? wizardState.pendingImages : [];
+  const hasHtml = Boolean(wizardState.pastedHtml && wizardState.pastedHtml.trim().length > 20);
+
+  const previewsHtml = images.length > 0
+    ? `<div id="wiz-photo-previews" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+        ${images.map((img, idx) => `
+          <div style="position:relative;width:82px;height:82px;border-radius:8px;overflow:hidden;border:1px solid var(--border,#ccc);background:var(--surface,#fff);">
+            <img src="${escapeAttr(img.previewUrl || '')}" alt="Recipe photo ${idx + 1}" style="width:100%;height:100%;object-fit:cover;" />
+            <button type="button" class="wiz-remove-photo-btn" data-pidx="${idx}" aria-label="Remove photo ${idx + 1}" style="position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(0,0,0,0.72);color:#fff;font-size:12px;line-height:1;cursor:pointer;">&times;</button>
+          </div>
+        `).join('')}
+      </div>`
+    : '';
+
   return `
     <div>
-      <p style="color: var(--text2, #666); font-size: 13px; margin-bottom: 12px;">Paste multiple recipes separated by headers like "Recipe X:", double line breaks, or full recipe text blocks.</p>
+      <p style="color: var(--text2, #666); font-size: 13px; margin: 0 0 10px 0; line-height: 1.45;">
+        Paste from a website, TikTok/Instagram caption, or bulk text — or upload 1–2 cookbook page photos / screenshots. Clean web recipes parse locally for free; photos and messy pastes auto-escalate to free Gemini AI when configured in Settings.
+      </p>
 
-      <textarea id="wiz-bulk-text" name="bulk_text" aria-label="Paste bulk recipe text" rows="12" placeholder="Recipe 1: High-Protein Tofu Bowl&#10;Serves: 4&#10;2 x 400g firm tofu&#10;1 cup milk&#10;&#10;Method:&#10;1. Bake tofu.&#10;&#10;Recipe 2: Smoky Lentil Soup&#10;Serves: 4&#10;200g brown lentils..." style="width: 100%; padding: 12px; border: 1px solid var(--border, #ccc); border-radius: 8px; font-size: 13px; font-family: monospace; background: var(--surface2, #fbfbf9); resize: vertical; margin-bottom: 16px;">${escapeHtml(wizardState.bulkText)}</textarea>
+      <div style="margin-bottom: 12px; padding: 10px 12px; border: 1px dashed var(--border, #cbd5e1); border-radius: 10px; background: var(--surface2, #f8fafc);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:12.5px;font-weight:600;color:var(--text,#333);">
+            📸 Cookbook Photo or Screenshot <span style="font-weight:400;color:var(--text2,#666);">(up to 2 pages)</span>
+          </div>
+          <label for="wiz-photo-input" class="btn sm ghost" style="margin:0;cursor:pointer;font-size:12px;padding:5px 10px;">
+            ${images.length > 0 ? '+ Add / Replace Photo' : 'Choose or Take Photo'}
+          </label>
+          <input type="file" id="wiz-photo-input" accept="image/*" multiple style="display:none;" />
+        </div>
+        ${previewsHtml}
+      </div>
 
-      <div style="display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border, #eee); padding-top: 14px;">
+      ${hasHtml ? `<div id="wiz-html-badge" style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--badge-green-bg,#dcfce7);color:var(--badge-green-text,#166534);margin-bottom:8px;">🌐 Rich webpage HTML detected (will extract structured recipe locally)</div>` : ''}
+
+      <textarea id="wiz-bulk-text" name="bulk_text" aria-label="Paste recipe text, webpage copy, or TikTok caption" rows="10" placeholder="Paste a website recipe, TikTok/Instagram caption, or multiple recipes separated by blank lines..." style="width: 100%; padding: 12px; border: 1px solid var(--border, #ccc); border-radius: 8px; font-size: 13px; font-family: monospace; background: var(--surface2, #fbfbf9); resize: vertical; margin-bottom: 10px;">${escapeHtml(wizardState.bulkText)}</textarea>
+
+      <div id="wiz-parse-progress" style="display:none;font-size:12.5px;font-weight:600;color:var(--tint-color,#0f766e);padding:8px 10px;border-radius:8px;background:var(--surface2,#f0fdfa);border:1px solid var(--border,#ccfbf1);margin-bottom:12px;"></div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border, #eee); padding-top: 14px;">
         <button type="button" class="btn ghost" data-action="go-to-wizard-step" data-step="0">← Choice</button>
-        <button type="button" class="btn primary" id="btn-next-step1b">Parse Text & Next →</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn ghost" id="btn-parse-ai-step1b" style="font-weight:600;">✨ Parse with AI</button>
+          <button type="button" class="btn primary" id="btn-next-step1b">Smart Parse & Next →</button>
+        </div>
       </div>
     </div>
   `;

@@ -17,7 +17,7 @@ export function whitelistPreferences(preferences) {
     'autoDefaultStrategy', 'autoDefaultCriterion', 'productPriority', 'autoMappingStrategy',
     'gridTemplates', 'favouriteVariantIds', 'exclusions',
     'diet', 'glutenFree', 'dairyFree', 'nutFree',
-    'macroTargets', 'fallbackProducts', 'updatedAt'
+    'macroTargets', 'fallbackProducts', 'ai', 'updatedAt'
   ];
   const source = { ...preferences };
   if (!Array.isArray(source.favouriteVariantIds) && Array.isArray(source.favoriteVariantIds)) {

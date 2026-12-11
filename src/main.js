@@ -235,7 +235,7 @@ if (typeof window !== 'undefined') {
     async syncNow() {
       setSyncStatus('connecting', 'Syncing...');
       try {
-        await hydrateHouseholdData();
+        const res = await hydrateHouseholdData();
         setSyncStatus(navigator.onLine ? 'synced' : 'offline', 'Synced with Cloud');
         if (typeof window.showPlatePlanToast === 'function') window.showPlatePlanToast('Synced with Cloud! ☁️', 'success');
         
@@ -243,6 +243,9 @@ if (typeof window !== 'undefined') {
         import('./core/AppRouter.js').then(router => {
           if (typeof router.mountCurrentView === 'function') router.mountCurrentView();
         });
+        if (res && res.success) {
+          consumeClipperImportHash();
+        }
       } catch(e) {
         setSyncStatus('error', 'Sync Failed');
       }
@@ -343,6 +346,24 @@ function setupSubscriptions() {
 }
 
 let isAppInitialized = false;
+async function consumeClipperImportHash() {
+  if (typeof window === 'undefined' || !window.location?.hash?.startsWith('#import=')) return;
+  const rawHash = window.location.hash;
+  try {
+    const { decodeClipperPayload } = await import('./services/RecipeImporter.js');
+    const payload = decodeClipperPayload(rawHash);
+    if (payload) {
+      if (typeof window.history?.replaceState === 'function') {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      const { openRecipeWizardWithClippedPayload } = await import('./components/recipe/RecipeWizardModal.js');
+      await openRecipeWizardWithClippedPayload(payload);
+    }
+  } catch (clipErr) {
+    console.error('[Boot] Failed to consume clipper #import payload:', clipErr);
+  }
+}
+
 async function initApp() {
   if (isAppInitialized || (typeof window !== 'undefined' && window.__plateplan_app_booted)) return;
   isAppInitialized = true;
@@ -414,6 +435,13 @@ async function initApp() {
           }
         })
         .catch(err => console.error('[Boot] Failed to load AppRouter for redraw:', err));
+
+      // Consume any #import= payload from the 1-tap browser clipper once authenticated & hydrated
+      consumeClipperImportHash();
+      if (typeof window !== 'undefined' && !window.__plateplanClipperHashBound) {
+        window.__plateplanClipperHashBound = true;
+        window.addEventListener('hashchange', consumeClipperImportHash);
+      }
     } else if (hydrationRes && hydrationRes.unauthenticated) {
       setSyncStatus('local', 'Local only (Sign in to sync)');
     } else {
