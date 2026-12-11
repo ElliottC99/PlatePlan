@@ -189,7 +189,7 @@ export function renderTodayMealCard(slot, { info: slotInfo, person }, eatenMeals
         <span style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--secondary-label);">
           ${slot.icon} ${slot.label}${personLabel}
         </span>
-        <div>${fitBadge}</div>
+        <div data-action="open-math-provenance" data-recipe-id="${escapeAttr(recipe.id)}" data-variant="${escapeAttr(slotInfo.variant || 'original')}" data-meal-type="${escapeAttr(slot.type || 'all')}" data-active-profile="${escapeAttr(activeProfile || 'everyone')}" data-day-key="${escapeAttr(dayKey || '')}" data-instance-id="${escapeAttr(slotInfo.instanceId || '')}" style="cursor:pointer;" title="Tap to inspect Math Provenance">${fitBadge}</div>
       </div>
 
       <!-- Meal Title and Details -->

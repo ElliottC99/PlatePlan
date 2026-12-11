@@ -224,6 +224,7 @@ export function renderRecipeDetailModalContent(props = {}) {
   const targetServes = Number(props.targetServes) || baseServes;
   const singleServes = Number(props.singleServes) || 1;
   const instanceId = props.instanceId || null;
+  const dayKey = props.dayKey || '';
   const sourceHtml = props.sourceHtml || '';
   const recipeNotes = String(props.notes ?? activeR.notes ?? r.notes ?? '').trim();
   const ingredientsHtml = props.ingredientsHtml || '';
@@ -267,7 +268,7 @@ export function renderRecipeDetailModalContent(props = {}) {
               <span>·</span>
               <span>Serves ${baseServes} baseline</span>
               ${instanceId ? '<span class="tag" style="background:var(--purple-bg);color:var(--purple);font-size:11px">Planned Meal</span>' : ''}
-              ${fitPillHtml}
+              <span data-action="open-math-provenance" data-recipe-id="${escapeAttr(recipeId)}" data-variant="${escapeAttr(variantKey)}" data-meal-type="${escapeAttr(mealType || 'all')}" data-day-key="${escapeAttr(dayKey || '')}" data-instance-id="${escapeAttr(instanceId || '')}" style="cursor:pointer;" title="Tap to inspect Math Provenance">${fitPillHtml}</span>
             </div>
           </div>
           <div class="recipe-view-nav-icons">
