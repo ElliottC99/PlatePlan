@@ -4,12 +4,13 @@
  */
 
 import { unpackAndSplitRecipeBlocks, parseSingleRecipeText, unpackCollapsedSteps } from '../../services/RecipeParserService.js';
-import { parseIngredientString, matchIngredientTaxonomy } from '../../services/RecipeImporter.js';
+import { parseIngredientString, matchIngredientTaxonomy, extractRecipeFromHtml, assessParseConfidence } from '../../services/RecipeImporter.js';
+import { parseRecipeWithGemini, getAiImportConfig, downscaleImageFileToBase64 } from '../../services/RecipeAiParserService.js';
 import { toTitleCase } from '../../utils/stringUtils.js';
 import { saveRecipe } from '../../services/HouseholdRepository.js';
 import { findExistingRecipeByTitle } from '../../services/RecipeFirestoreRepository.js';
 import { getState, updateState, reorderDraftRecipes, updateRecipeInStore } from '../../store/store.js';
-import { wizardState, stashActiveVariantSnapshot } from './RecipeWizardState.js';
+import { wizardState, stashActiveVariantSnapshot, abortActiveWizardAiRequest } from './RecipeWizardState.js';
 
 export function bindStep01Events(modalWrap, { renderWizardModal, showWizardNotice, loadNextRecipeFromQueue, closeRecipeWizard }) {
   if (!modalWrap) return;
@@ -153,31 +154,127 @@ export function bindStep01Events(modalWrap, { renderWizardModal, showWizardNotic
     };
   }
 
-  // Step 1B: Parse Button
-  const btnNext1B = modalWrap.querySelector('#btn-next-step1b');
-  if (btnNext1B) {
-    btnNext1B.onclick = () => {
-      const text = modalWrap.querySelector('#wiz-bulk-text')?.value.trim() || '';
-      wizardState.bulkText = text;
-      if (!text) {
-        showWizardNotice('Please paste recipe text before proceeding.', 'warning');
-        return;
+  // Step 1B: Rich Clipboard Paste (HTML + Images) & Photo Picker
+  const bulkTextarea = modalWrap.querySelector('#wiz-bulk-text');
+  if (bulkTextarea) {
+    bulkTextarea.addEventListener('paste', async (e) => {
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const htmlData = cd.getData('text/html') || '';
+      if (htmlData && /<(?:script|div|section|article|ul|ol|li|h[1-3])\b/i.test(htmlData)) {
+        wizardState.pastedHtml = htmlData;
+        if (!modalWrap.querySelector('#wiz-html-badge')) {
+          const badge = document.createElement('div');
+          badge.id = 'wiz-html-badge';
+          badge.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--badge-green-bg,#dcfce7);color:var(--badge-green-text,#166534);margin-bottom:8px;';
+          badge.textContent = '🌐 Rich webpage HTML detected (will extract structured recipe locally)';
+          bulkTextarea.parentNode?.insertBefore(badge, bulkTextarea);
+        }
+      } else {
+        wizardState.pastedHtml = '';
+        modalWrap.querySelector('#wiz-html-badge')?.remove();
       }
 
-      const storeState = getState();
-      const ingredientsBank = storeState.rootItems || storeState.ingredients || [];
-      const blocks = unpackAndSplitRecipeBlocks(text);
-      const parsedRecipes = blocks.map(b => parseSingleRecipeText(b, ingredientsBank)).filter(r => r && (r.title || (r.ingredientSections && r.ingredientSections.length)));
+      const items = Array.from(cd.items || []);
+      const imgItems = items.filter(it => it.type && it.type.startsWith('image/'));
+      if (imgItems.length > 0) {
+        const current = Array.isArray(wizardState.pendingImages) ? [...wizardState.pendingImages] : [];
+        for (const it of imgItems) {
+          if (current.length >= 2) break;
+          const file = it.getAsFile();
+          if (!file) continue;
+          try {
+            const scaled = await downscaleImageFileToBase64(file);
+            current.push(scaled);
+          } catch (_err) {}
+        }
+        if (!modalWrap.classList.contains('open') || wizardState.currentStep !== 1 || wizardState.choice !== 'bulk') return;
+        wizardState.pendingImages = current.slice(0, 2);
+        wizardState.bulkText = bulkTextarea.value;
+        renderWizardModal();
+      }
+    });
 
+    bulkTextarea.addEventListener('input', () => {
+      if (!bulkTextarea.value.trim()) {
+        wizardState.pastedHtml = '';
+        modalWrap.querySelector('#wiz-html-badge')?.remove();
+      }
+    });
+  }
+
+  const photoInput = modalWrap.querySelector('#wiz-photo-input');
+  if (photoInput) {
+    photoInput.onchange = async (e) => {
+      const files = Array.from(e.target.files || []).slice(0, 2);
+      if (!files.length) return;
+      const current = Array.isArray(wizardState.pendingImages) ? [...wizardState.pendingImages] : [];
+      for (const file of files) {
+        if (current.length >= 2) current.shift();
+        try {
+          const scaled = await downscaleImageFileToBase64(file);
+          current.push(scaled);
+        } catch (_err) {
+          showWizardNotice('Could not read one of the selected photos.', 'warning');
+        }
+      }
+      if (!modalWrap.classList.contains('open') || wizardState.currentStep !== 1 || wizardState.choice !== 'bulk') return;
+      wizardState.pendingImages = current.slice(0, 2);
+      wizardState.bulkText = modalWrap.querySelector('#wiz-bulk-text')?.value || '';
+      renderWizardModal();
+    };
+  }
+
+  modalWrap.querySelectorAll('.wiz-remove-photo-btn').forEach(btn => {
+    btn.onclick = () => {
+      const idx = parseInt(btn.dataset.pidx, 10);
+      if (!isNaN(idx) && Array.isArray(wizardState.pendingImages)) {
+        wizardState.pendingImages.splice(idx, 1);
+        wizardState.bulkText = modalWrap.querySelector('#wiz-bulk-text')?.value || '';
+        renderWizardModal();
+      }
+    };
+  });
+
+  const runStep1BCapture = async ({ forceAi = false } = {}) => {
+    const text = modalWrap.querySelector('#wiz-bulk-text')?.value.trim() || '';
+    const images = Array.isArray(wizardState.pendingImages) ? wizardState.pendingImages : [];
+    const pastedHtml = String(wizardState.pastedHtml || '').trim();
+    wizardState.bulkText = text;
+
+    if (!text && images.length === 0 && !pastedHtml) {
+      showWizardNotice('Paste a recipe, TikTok caption, or add a cookbook photo first.', 'warning');
+      return;
+    }
+
+    const storeState = getState();
+    const ingredientsBank = storeState.ingredients || storeState.rootItems || [];
+    const aiCfg = getAiImportConfig(storeState);
+    const btnNext = modalWrap.querySelector('#btn-next-step1b');
+    const btnAi = modalWrap.querySelector('#btn-parse-ai-step1b');
+    const progressEl = modalWrap.querySelector('#wiz-parse-progress');
+
+    const setBusy = (busy, statusMsg = '') => {
+      if (btnNext) btnNext.disabled = busy;
+      if (btnAi) btnAi.disabled = busy;
+      if (progressEl) {
+        progressEl.style.display = statusMsg ? 'block' : 'none';
+        progressEl.textContent = statusMsg;
+      }
+    };
+
+    const finishWithRecipes = (parsedRecipes, fallbackNotice = '') => {
+      if (!modalWrap.classList.contains('open')) return;
       if (!parsedRecipes.length) {
-        showWizardNotice('Could not detect any valid recipes in text. Please check format.', 'warning');
+        showWizardNotice('Could not detect any valid recipes. Check the input or try Parse with AI.', 'warning');
         return;
       }
-
       wizardState.processingQueue = parsedRecipes;
       wizardState.currentQueueTotal = parsedRecipes.length;
       wizardState.initialQueueTotal = parsedRecipes.length;
       wizardState.currentQueueIndex = 0;
+      wizardState.pastedHtml = '';
+      wizardState.pendingImages = [];
       updateState({ draftRecipes: parsedRecipes });
 
       if (parsedRecipes.length > 1) {
@@ -187,7 +284,119 @@ export function bindStep01Events(modalWrap, { renderWizardModal, showWizardNotic
         wizardState.currentStep = 2;
       }
       renderWizardModal();
+      if (fallbackNotice) showWizardNotice(fallbackNotice, 'info');
     };
+
+    abortActiveWizardAiRequest();
+    const controller = new AbortController();
+    wizardState.activeAiAbortController = controller;
+
+    try {
+      // Path A: Cookbook Photo / Screenshot OR explicit "Parse with AI"
+      if (images.length > 0 || forceAi) {
+        if (!aiCfg.apiKey) {
+          showWizardNotice('Add a free Google AI Studio API key in Settings → Smart Recipe Import to use AI / photo parsing.', 'warning');
+          return;
+        }
+        setBusy(true, images.length > 0
+          ? `Reading ${images.length} recipe photo${images.length > 1 ? 's' : ''} with Gemini Flash...`
+          : 'Parsing recipe with Gemini Flash...');
+        const aiRes = await parseRecipeWithGemini({
+          text,
+          images,
+          ingredientsBank,
+          sourceHint: images.length > 0 ? 'book' : '',
+          signal: controller.signal
+        });
+        setBusy(false);
+        if (controller.signal.aborted || !modalWrap.classList.contains('open')) return;
+        if (aiRes.ok && aiRes.recipe) {
+          finishWithRecipes([aiRes.recipe]);
+          return;
+        }
+        if (images.length > 0 && !text) {
+          showWizardNotice(aiRes.message || 'Could not extract recipe from photo.', 'warning');
+          return;
+        }
+        // Fall through to local text parse on AI error if text is present
+        const localBlocks = unpackAndSplitRecipeBlocks(text);
+        const localParsed = localBlocks.map(b => parseSingleRecipeText(b, ingredientsBank)).filter(r => r && (r.title || (r.ingredientSections && r.ingredientSections.length)));
+        finishWithRecipes(localParsed, aiRes.message || 'Parsed locally after AI fallback.');
+        return;
+      }
+
+      // Path B: Rich Clipboard HTML (JSON-LD / Microdata / Recipe-Card DOM) — zero AI calls
+      if (pastedHtml) {
+        const htmlRecipe = extractRecipeFromHtml(pastedHtml, '', ingredientsBank);
+        if (htmlRecipe) {
+          const conf = assessParseConfidence(htmlRecipe, text);
+          if (!conf.needsAiRescue) {
+            finishWithRecipes([htmlRecipe]);
+            return;
+          }
+        }
+      }
+
+      // Path C: Deterministic local text parse + confidence-gated sequential AI rescue
+      const blocks = unpackAndSplitRecipeBlocks(text);
+      const parsedRecipes = [];
+      let fallbackNotice = '';
+      let aiRescuedCount = 0;
+
+      for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
+        const localRec = parseSingleRecipeText(block, ingredientsBank);
+        const conf = assessParseConfidence(localRec, block);
+
+        if (conf.needsAiRescue && aiCfg.apiKey) {
+          setBusy(true, blocks.length > 1
+            ? `Cleaning recipe ${i + 1} of ${blocks.length} with free Gemini Flash...`
+            : 'Cleaning messy recipe with free Gemini Flash...');
+          const aiRes = await parseRecipeWithGemini({
+            text: block,
+            ingredientsBank,
+            signal: controller.signal
+          });
+          if (controller.signal.aborted || !modalWrap.classList.contains('open')) return;
+          if (aiRes.ok && aiRes.recipe) {
+            parsedRecipes.push(aiRes.recipe);
+            aiRescuedCount++;
+            continue;
+          }
+          if (aiRes.errorCode === 'QUOTA_EXCEEDED' || aiRes.errorCode === 'NETWORK_ERROR' || aiRes.errorCode === 'INVALID_KEY') {
+            fallbackNotice = aiRes.message;
+          }
+        } else if (conf.needsAiRescue && !aiCfg.apiKey && !fallbackNotice) {
+          fallbackNotice = 'Parsed locally — add a free Gemini key in Settings for smarter TikTok/book parsing.';
+        }
+
+        if (localRec && (localRec.title || (localRec.ingredientSections && localRec.ingredientSections.length))) {
+          parsedRecipes.push(localRec);
+        }
+      }
+
+      setBusy(false);
+      if (controller.signal.aborted || !modalWrap.classList.contains('open')) return;
+      finishWithRecipes(
+        parsedRecipes,
+        fallbackNotice || (aiRescuedCount > 0 ? `✨ Cleaned ${aiRescuedCount} recipe${aiRescuedCount > 1 ? 's' : ''} with free Gemini Flash.` : '')
+      );
+    } finally {
+      if (wizardState.activeAiAbortController === controller) {
+        wizardState.activeAiAbortController = null;
+      }
+      setBusy(false);
+    }
+  };
+
+  // Step 1B: Smart Parse & Manual AI Buttons
+  const btnNext1B = modalWrap.querySelector('#btn-next-step1b');
+  if (btnNext1B) {
+    btnNext1B.onclick = () => runStep1BCapture({ forceAi: false });
+  }
+  const btnAi1B = modalWrap.querySelector('#btn-parse-ai-step1b');
+  if (btnAi1B) {
+    btnAi1B.onclick = () => runStep1BCapture({ forceAi: true });
   }
 
   // Step 1.5: Queue Review Events

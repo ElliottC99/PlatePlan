@@ -102,7 +102,7 @@ export function openRecipeActions(evt, recipeIdParam, variantParam = 'original')
     ? window.isRecipeVariantFavourite(recipeId, variant)
     : (recipe.isFavourite || recipe.isFavorite);
 
-  dropdown.innerHTML = renderRecipeActionsItems(recipeId, isFav, variant);
+  dropdown.innerHTML = renderRecipeActionsItems(recipeId, isFav, variant, Boolean(recipe.needsFixing));
 
   if (targetBtn) {
     const rect = targetBtn.getBoundingClientRect();
@@ -201,6 +201,12 @@ export function openRecipeActions(evt, recipeIdParam, variantParam = 'original')
       case 'menu-favorite':
         if (typeof window.toggleRecipeFavourite === 'function') {
           window.toggleRecipeFavourite(recipeId, clickEvt, variant);
+        }
+        break;
+
+      case 'menu-flag-fix':
+        if (typeof window.toggleRecipeNeedsFixing === 'function') {
+          window.toggleRecipeNeedsFixing(recipeId);
         }
         break;
 
@@ -322,8 +328,12 @@ export function renderVaultRecipeCard(r, options = {}) {
   const enhFav = typeof window.isRecipeVariantFavourite === 'function' ? window.isRecipeVariantFavourite(r.id, 'enhanced') : false;
   const isAnyFav = origFav || enhFav;
   const favTag = isAnyFav ? `<span class="tag fav-tag" style="background:#fee2e2;color:#ef4444;border-color:#fca5a5;font-weight:600">❤️ Favourite</span>` : '';
+  const fixFlagTag = r.needsFixing
+    ? `<span class="tag" title="${escapeAttr(r.needsFixingNote || 'Flagged for update — excluded from meal plans')}" style="background:var(--badge-amber-bg,#fef3c7);color:var(--badge-amber-text,#92400e);border-color:var(--badge-amber-border,#fcd34d);font-weight:700">🚩 Needs Fixing</span>`
+    : '';
 
   const meta = [
+    fixFlagTag,
     favTag,
     badges,
     `<span class="tag">${escapeHtml(personLabel)}</span>`,

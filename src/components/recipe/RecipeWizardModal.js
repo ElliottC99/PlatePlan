@@ -11,7 +11,9 @@
 
 import { getState } from '../../store/store.js';
 import { extractRecipeMacros } from '../../utils/fitScoreCalculator.js';
-import { wizardState, resetWizardState, syncStep2InputsToState, stashActiveVariantSnapshot } from './RecipeWizardState.js';
+import { wizardState, resetWizardState, syncStep2InputsToState, stashActiveVariantSnapshot, abortActiveWizardAiRequest } from './RecipeWizardState.js';
+import { extractRecipeFromHtml, parseSingleRecipeText, assessParseConfidence } from '../../services/RecipeImporter.js';
+import { parseRecipeWithGemini, getAiImportConfig } from '../../services/RecipeAiParserService.js';
 import { renderStepBadge, renderState0Choice, renderState1AManual, renderState1BBulk, renderState3Review } from './RecipeWizardViews.js';
 import { renderState2Mapping, renderStep2Footer } from './RecipeWizardStep2View.js';
 import { renderStep3Footer } from './RecipeWizardStep3View.js';
@@ -323,10 +325,89 @@ export function openRecipeWizard(initialMode = 'manual', editRecipeId = null, va
 }
 
 export function closeRecipeWizard() {
+  abortActiveWizardAiRequest();
   const modalWrap = document.getElementById('recipe-wizard-modal-wrap');
   if (modalWrap) {
     modalWrap.classList.remove('open');
   }
+}
+
+export async function openRecipeWizardWithClippedPayload(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  resetWizardState();
+  wizardState.choice = 'bulk';
+  const storeState = getState();
+  const ingredientsBank = storeState.ingredients || storeState.rootItems || [];
+  const sourceUrl = String(payload.url || '').trim();
+
+  let parsed = null;
+  let fallbackNotice = '';
+  if (payload.jsonLd && typeof payload.jsonLd === 'object') {
+    const safeJson = JSON.stringify({ '@type': 'Recipe', ...payload.jsonLd }).replace(/</g, '\\u003c');
+    const wrapped = `<script type="application/ld+json">${safeJson}</script>`;
+    parsed = extractRecipeFromHtml(wrapped, sourceUrl, ingredientsBank);
+  } else if (payload.text) {
+    const rawText = String(payload.text || '').trim();
+    const localRec = parseSingleRecipeText(rawText, ingredientsBank);
+    const conf = assessParseConfidence(localRec, rawText);
+    const aiCfg = getAiImportConfig(storeState);
+    if (conf.needsAiRescue && aiCfg.apiKey) {
+      ensureModalDOM();
+      wizardState.currentStep = 1;
+      wizardState.bulkText = rawText;
+      renderWizardModal();
+      const modalWrap = document.getElementById('recipe-wizard-modal-wrap');
+      const btnNext = modalWrap?.querySelector('#btn-next-step1b');
+      const btnAi = modalWrap?.querySelector('#btn-parse-ai-step1b');
+      const progressEl = modalWrap?.querySelector('#wiz-parse-progress');
+      if (btnNext) btnNext.disabled = true;
+      if (btnAi) btnAi.disabled = true;
+      if (progressEl) {
+        progressEl.style.display = 'block';
+        progressEl.textContent = '✨ Extracting clipped webpage with free Gemini Flash...';
+      }
+
+      abortActiveWizardAiRequest();
+      const controller = new AbortController();
+      wizardState.activeAiAbortController = controller;
+      try {
+        const aiRes = await parseRecipeWithGemini({ text: rawText, ingredientsBank, sourceHint: 'online', signal: controller.signal });
+        if (controller.signal.aborted || !modalWrap?.classList.contains('open')) return;
+        if (aiRes.ok && aiRes.recipe) {
+          parsed = aiRes.recipe;
+        } else {
+          parsed = localRec;
+          fallbackNotice = aiRes.message || 'Parsed clipped page locally after AI fallback.';
+        }
+      } finally {
+        if (wizardState.activeAiAbortController === controller) {
+          wizardState.activeAiAbortController = null;
+        }
+      }
+    } else {
+      parsed = localRec;
+    }
+  }
+
+  if (parsed) {
+    if (sourceUrl && !parsed.sourceUrl) {
+      parsed.sourceType = 'online';
+      parsed.sourceUrl = sourceUrl;
+    }
+    wizardState.processingQueue = [parsed];
+    wizardState.currentQueueTotal = 1;
+    wizardState.initialQueueTotal = 1;
+    wizardState.currentQueueIndex = 0;
+    loadNextRecipeFromQueue();
+    wizardState.currentStep = 2;
+  } else {
+    wizardState.bulkText = String(payload.text || '');
+    wizardState.currentStep = 1;
+  }
+
+  ensureModalDOM();
+  renderWizardModal();
+  if (fallbackNotice) showWizardNotice(fallbackNotice, 'info');
 }
 
 function ensureModalDOM() {
@@ -479,8 +560,10 @@ function bindWizardEvents() {
 
 if (typeof window !== 'undefined') {
   window.openRecipeWizard = openRecipeWizard;
+  window.openRecipeWizardWithClippedPayload = openRecipeWizardWithClippedPayload;
   window.closeRecipeWizard = closeRecipeWizard;
   window.goToWizardStep = function(step) {
+    abortActiveWizardAiRequest();
     const modalWrap = document.getElementById('recipe-wizard-modal-wrap');
     if (modalWrap && wizardState.currentStep === 2) {
       syncStep2InputsToState(modalWrap);

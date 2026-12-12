@@ -4,7 +4,13 @@
  */
 
 import { toggleRecipeFavourite, toggleVaultFavouritesFilter } from '../views/RecipeVaultView.js';
-import { closeRecipePreview } from './RecipeDetailModalService.js';
+import {
+  closeRecipePreview,
+  toggleCookMode,
+  toggleCookStep,
+  toggleBatchVsSingleServes,
+  openCookFridgeSwapPicker
+} from './RecipeDetailModalService.js';
 import { reindexModalMethodRows } from '../components/recipe-editor/RecipeStepRow.js';
 
 /**
@@ -48,6 +54,38 @@ export function routeRecipeAction(actionName, target, event, parseArgsString) {
       } else if (typeof window.openRecipeModal === 'function') {
         window.openRecipeModal(recipeId, instanceId, variant, targetPerson, mealType, targetServes, dayKey);
       }
+    }
+    return true;
+  }
+
+  if (normalizedAction === 'toggle-cook-mode') {
+    toggleCookMode();
+    return true;
+  }
+
+  if (normalizedAction === 'toggle-cook-step') {
+    const stepIdx = ds.stepIdx ?? target.getAttribute('data-step-idx');
+    toggleCookStep(stepIdx);
+    return true;
+  }
+
+  if (normalizedAction === 'toggle-batch-vs-single-serves') {
+    toggleBatchVsSingleServes();
+    return true;
+  }
+
+  if (normalizedAction === 'open-cook-fridge-swap') {
+    const lineKey = ds.lineKey || target.getAttribute('data-line-key') || '';
+    const ingName = ds.ingName || target.getAttribute('data-ing-name') || '';
+    openCookFridgeSwapPicker(lineKey, ingName);
+    return true;
+  }
+
+  // Flag recipe as Needs Fixing / Clear Flag
+  if (normalizedAction === 'toggle-needs-fixing') {
+    const recipeId = ds.recipeId || ds.id || parseArgsString(actionName)[0];
+    if (recipeId && typeof window.toggleRecipeNeedsFixing === 'function') {
+      window.toggleRecipeNeedsFixing(recipeId);
     }
     return true;
   }

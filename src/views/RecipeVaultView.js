@@ -6,14 +6,15 @@ import store from "../store/store.js";
  * Decoupled from direct Firestore SDK, pure reactive Store interactions.
  * Features real-time Cloud subscription synchronization and DocumentFragment rendering.
  */
-import { savePreferences } from '../services/HouseholdRepository.js';
+import { savePreferences, saveRecipe } from '../services/HouseholdRepository.js';
+import { showPrompt } from '../components/ui/DialogHelpers.js';
 import { renderVaultRecipeCard, getNormalizedRecipeTypes } from '../components/vault/VaultRecipeCard.js';
 import { renderVaultGridContainer } from '../components/vault/VaultGridContainer.js';
 import * as VaultFilterToolbar from '../components/vault/VaultFilterToolbar.js';
 import { calculateMealFitScore } from '../utils/fitScoreCalculator.js';
 import { getSortedRecipes } from '../services/FitScoreService.js';
 import { formatRecipeIngredientRow, renderRecipeIngredientsListHTML } from '../components/recipe/RecipeDetailModalUI.js';
-import { subscribe, setPreferences } from '../store/store.js';
+import { subscribe, setPreferences, updateRecipeInStore } from '../store/store.js';
 import { findDuplicateRecipeClusters, mergeDuplicateRecipeCluster } from '../services/RecipeFirestoreRepository.js';
 import { normalizeSearchText, tokenizeSearchQuery, matchesSearchQuery } from '../utils/searchUtils.js';
 import { escapeHtml, escapeAttr } from '../utils/stringUtils.js';
@@ -21,6 +22,86 @@ import { escapeHtml, escapeAttr } from '../utils/stringUtils.js';
 export { renderVaultRecipeCard, getNormalizedRecipeTypes, renderVaultGridContainer, VaultFilterToolbar, calculateMealFitScore, getSortedRecipes, formatRecipeIngredientRow, renderRecipeIngredientsListHTML, findDuplicateRecipeClusters, mergeDuplicateRecipeCluster };
 
 let currentRecipeSearchQuery = '';
+let vaultFilterNeedsFixingOnly = false;
+
+export async function toggleRecipeNeedsFixing(recipeId, options = {}) {
+  const recipes = getState()?.recipes || [];
+  const recipe = recipes.find(r => String(r.id) === String(recipeId));
+  if (!recipe) return null;
+
+  const isCurrentlyFlagged = Boolean(recipe.needsFixing);
+  let nextFlag = !isCurrentlyFlagged;
+  let nextNote = '';
+  const wasDetailModalOpen = Boolean(
+    typeof document !== 'undefined' &&
+    document.getElementById('view-modal-wrap')?.classList.contains('open') &&
+    String(document.getElementById('modal-recipe-flag-btn')?.dataset.recipeId) === String(recipeId)
+  );
+
+  if (options.forceClear) {
+    nextFlag = false;
+  } else if (nextFlag) {
+    if (options.note !== undefined) {
+      nextNote = String(options.note || '').trim();
+    } else if (options.prompt !== false && typeof showPrompt === 'function' && typeof document !== 'undefined') {
+      const entered = await showPrompt({
+        title: `Flag "${recipe.name || recipe.title || 'Recipe'}" for Update`,
+        message: 'Optional note on what needs fixing (leave blank to flag immediately). Flagged recipes are excluded from meal plans until cleared.',
+        defaultValue: recipe.needsFixingNote || ''
+      });
+      if (entered === null) {
+        if (wasDetailModalOpen && typeof window !== 'undefined' && typeof window.refreshRecipePreview === 'function') {
+          window.refreshRecipePreview(recipe);
+        }
+        return null;
+      }
+      nextNote = String(entered || '').trim();
+    }
+  }
+
+  const updated = {
+    ...recipe,
+    needsFixing: nextFlag,
+    needsFixingNote: nextFlag ? nextNote : '',
+    needsFixingAt: nextFlag ? new Date().toISOString() : null,
+    updatedAt: new Date().toISOString()
+  };
+
+  updateRecipeInStore(updated);
+  try {
+    await saveRecipe(updated);
+  } catch (err) {
+    console.warn('[RecipeVaultView] Failed saving needsFixing flag:', err);
+  }
+
+  if (typeof window !== 'undefined') {
+    if (typeof window.renderRecipeVault === 'function') window.renderRecipeVault();
+    if (typeof window.updateDataQualityBadge === 'function') window.updateDataQualityBadge();
+    if (typeof window.renderDataQualityView === 'function' && document.getElementById('view-data')?.classList.contains('active')) {
+      window.renderDataQualityView();
+    }
+    if (wasDetailModalOpen) {
+      if (typeof window.refreshRecipePreview === 'function') {
+        window.refreshRecipePreview(updated);
+      } else if (typeof window.openRecipePreview === 'function') {
+        window.openRecipePreview(recipeId);
+      }
+    }
+    if (typeof window.showPlatePlanToast === 'function') {
+      window.showPlatePlanToast(
+        nextFlag
+          ? `🚩 Flagged "${recipe.name || recipe.title}" for update (excluded from meal plans)`
+          : `✅ Cleared fix flag on "${recipe.name || recipe.title}"`
+      );
+    }
+  }
+
+  return updated;
+}
+
+if (typeof window !== 'undefined') {
+  window.toggleRecipeNeedsFixing = toggleRecipeNeedsFixing;
+}
 
 export function hasVariantFavoritingInitialized() {
   const state = getState() || {};
@@ -257,8 +338,19 @@ export function renderRecipeVault() {
       <button id="btn-dedup-recipe" class="btn ghost sm" style="font-weight:600; color:var(--text);">
         🧹 Deduplicate Recipes
       </button>
+      <button id="btn-filter-needs-fixing" class="btn ghost sm" aria-pressed="false" style="font-weight:700;">
+        🚩 Needs Fixing (0)
+      </button>
     `;
     list.parentElement.insertBefore(actionsBar, list);
+
+    const btnNeedsFixing = actionsBar.querySelector('#btn-filter-needs-fixing');
+    if (btnNeedsFixing) {
+      btnNeedsFixing.addEventListener('click', () => {
+        vaultFilterNeedsFixingOnly = !vaultFilterNeedsFixingOnly;
+        renderRecipeVault();
+      });
+    }
 
     const btnManual = actionsBar.querySelector('#btn-manual-recipe');
     if (btnManual) {
@@ -292,6 +384,17 @@ export function renderRecipeVault() {
 
 
 
+  const flaggedCount = allRecipesForDedup.filter(r => r && r.needsFixing).length;
+  const btnNeedsFixing = actionsBar?.querySelector('#btn-filter-needs-fixing');
+  if (btnNeedsFixing) {
+    btnNeedsFixing.textContent = `🚩 Needs Fixing (${flaggedCount})`;
+    btnNeedsFixing.setAttribute('aria-pressed', vaultFilterNeedsFixingOnly ? 'true' : 'false');
+    btnNeedsFixing.style.display = (flaggedCount > 0 || vaultFilterNeedsFixingOnly) ? '' : 'none';
+    btnNeedsFixing.style.background = vaultFilterNeedsFixingOnly ? 'var(--badge-amber-bg, #fef3c7)' : '';
+    btnNeedsFixing.style.color = vaultFilterNeedsFixingOnly ? 'var(--badge-amber-text, #92400e)' : 'var(--text)';
+    btnNeedsFixing.style.border = vaultFilterNeedsFixingOnly ? '1px solid var(--badge-amber-border, #fcd34d)' : '';
+  }
+
   const favFilterBtn = document.getElementById('vault-filter-fav');
   const isFavOnly = typeof window.vaultFilterFavouritesOnly !== 'undefined' ? window.vaultFilterFavouritesOnly : false;
   if (favFilterBtn) {
@@ -306,6 +409,7 @@ export function renderRecipeVault() {
   const ftNorm = String(ft || 'all').toLowerCase();
   const searchTokens = q ? tokenizeSearchQuery(q) : [];
   const recipes = allRecipes.filter(r => {
+    if (vaultFilterNeedsFixingOnly && !r.needsFixing) return false;
     if (isFavOnly) {
       const hasAnyFav = isRecipeVariantFavourite(r.id, 'original') || isRecipeVariantFavourite(r.id, 'enhanced') || (!hasVariantFavoritingInitialized() && (r.isFavourite || r.isFavorite));
       if (!hasAnyFav) return false;

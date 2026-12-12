@@ -400,25 +400,26 @@ Method: 1. Peel and thinly slice the carrot and daikon, or cut them into matchst
   const parsed = parseBulkRecipeText(poutineText);
   assert.strictEqual(parsed.length, 4, `Expected 4 recipes, got ${parsed.length}`);
 
-  // Recipe 1: Poutine (implied salt/pepper filtered)
+  // Recipe 1: Poutine (14 raw steps > 10 → verbatim-combined to 7 steps)
   assert.strictEqual(parsed[0].title, 'Poutine');
   assert.strictEqual(parsed[0].servings, null);
   assert.strictEqual(parsed[0].ingredients.length, 21);
-  assert.strictEqual(parsed[0].instructions.length, 14);
+  assert.strictEqual(parsed[0].instructions.length, 7);
+  assert.ok(parsed[0].instructions.join(' ').includes('Garnish with chopped flat-leaf parsley'), 'Verbatim step text must be preserved after combining');
 
-  // Recipe 2: Sausage Party Pizza (implied salt/pepper filtered)
+  // Recipe 2: Sausage Party Pizza (16 raw steps > 10 → verbatim-combined to 7 steps)
   assert.strictEqual(parsed[1].title, 'Sausage Party Pizza');
   assert.strictEqual(parsed[1].servings, null);
   assert.strictEqual(parsed[1].ingredients.length, 26);
-  assert.strictEqual(parsed[1].instructions.length, 16);
+  assert.strictEqual(parsed[1].instructions.length, 7);
 
-  // Recipe 3: Cheesy Chicken Enchiladas (implied salt/pepper filtered)
+  // Recipe 3: Cheesy Chicken Enchiladas (11 raw steps > 10 → verbatim-combined to 7 steps)
   assert.strictEqual(parsed[2].title, 'Cheesy Chicken Enchiladas And Mexican-Style Corn Salad');
   assert.strictEqual(parsed[2].servings, null);
   assert.strictEqual(parsed[2].ingredients.length, 43);
-  assert.strictEqual(parsed[2].instructions.length, 11);
+  assert.strictEqual(parsed[2].instructions.length, 7);
 
-  // Recipe 4: Blackened Monk Chicken Noodles (implied salt/pepper filtered)
+  // Recipe 4: Blackened Monk Chicken Noodles (9 raw steps <= 10 → untouched)
   assert.strictEqual(parsed[3].title, 'Blackened Monk Chicken Noodles');
   assert.strictEqual(parsed[3].servings, null);
   assert.strictEqual(parsed[3].ingredients.length, 24);

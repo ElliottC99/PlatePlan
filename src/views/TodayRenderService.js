@@ -134,6 +134,32 @@ export function renderTodayMealCard(slot, { info: slotInfo, person }, eatenMeals
   const personLabel = person === 'e' ? ' · Elliott' : person === 'c' ? ' · Chloe' : '';
   const activeProfile = person === 'e' ? 'elliott' : person === 'c' ? 'chloe' : 'everyone';
   const currentPlan = typeof getState === 'function' ? (getState()?.currentPlan || null) : null;
+  const resolveNumericDay = (plan, dk) => {
+    if (!dk) return null;
+    if (plan?.dayDates && typeof plan.dayDates === 'object') {
+      for (const [k, v] of Object.entries(plan.dayDates)) {
+        if (String(v) === String(dk)) return parseInt(String(k).replace(/\D/g, ''), 10) || null;
+      }
+    }
+    const n = parseInt(String(dk).replace(/\D/g, ''), 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const numericDay = resolveNumericDay(currentPlan, dayKey);
+  const matchingPrepGroup = Array.isArray(currentPlan?.mealPrepGroups)
+    ? currentPlan.mealPrepGroups.find(g => {
+        if (!g || !Array.isArray(g.days) || g.days.length <= 1) return false;
+        if (slotInfo.instanceId && g.instanceId && String(g.instanceId) === String(slotInfo.instanceId)) return true;
+        return String(g.recipeId) === String(recipe.id)
+          && String(g.mealType || '').toLowerCase() === String(slot.type || '').toLowerCase()
+          && (numericDay ? g.days.includes(numericDay) : false);
+      })
+    : null;
+  const targetServesForCard = matchingPrepGroup && Number(matchingPrepGroup.servings) > 0
+    ? Number(matchingPrepGroup.servings)
+    : (person === 'both' || !person ? 2 : 1);
+  const prepChipHtml = matchingPrepGroup
+    ? `<span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--amber-bg,rgba(245,158,11,0.16));color:var(--amber,#b45309);">🍲 Meal Prep (${targetServesForCard} srv)</span>`
+    : '';
   const candidateEventIds = (person === 'e')
     ? [slotInfo.instanceId, dayKey ? `${dayKey}_${slot.type}E` : null, dayKey ? `${dayKey}_${slot.type}_E` : null].filter(Boolean)
     : (person === 'c')
@@ -189,7 +215,7 @@ export function renderTodayMealCard(slot, { info: slotInfo, person }, eatenMeals
         <span style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--secondary-label);">
           ${slot.icon} ${slot.label}${personLabel}
         </span>
-        <div>${fitBadge}</div>
+        <div data-action="open-math-provenance" data-recipe-id="${escapeAttr(recipe.id)}" data-variant="${escapeAttr(slotInfo.variant || 'original')}" data-meal-type="${escapeAttr(slot.type || 'all')}" data-active-profile="${escapeAttr(activeProfile || 'everyone')}" data-day-key="${escapeAttr(dayKey || '')}" data-instance-id="${escapeAttr(slotInfo.instanceId || '')}" style="cursor:pointer;" title="Tap to inspect Math Provenance">${fitBadge}</div>
       </div>
 
       <!-- Meal Title and Details -->
@@ -198,13 +224,14 @@ export function renderTodayMealCard(slot, { info: slotInfo, person }, eatenMeals
           <h4 style="margin:0 0 6px 0; font-size:17px; font-weight:600; color:var(--label); letter-spacing:-0.024em;">
             ${escapeHtml(recipe.name || 'Untitled Recipe')}
           </h4>
-          <div style="font-size:13px; color:var(--secondary-label); display:flex; gap:12px; align-items:center;">
+          <div style="font-size:13px; color:var(--secondary-label); display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <span>🔥 ${cal} kcal</span>
             <span>💪 ${prot}g P</span>
             ${formatRecipeTime(recipe.prepTime || recipe.time) ? `<span>⏱️ ${escapeHtml(formatRecipeTime(recipe.prepTime || recipe.time))}</span>` : ''}
+            ${prepChipHtml}
           </div>
         </div>
-        <button class="btn sm" type="button" data-action="view-recipe" data-recipe-id="${escapeAttr(recipe.id)}" data-instance-id="${escapeAttr(slotInfo.instanceId || '')}" data-day-key="${escapeAttr(dayKey || '')}" data-variant="${escapeAttr(slotInfo.variant || 'original')}" data-target-person="${escapeAttr(person || 'both')}" data-meal-type="${escapeAttr(slot.type || '')}" data-target-serves="${person === 'both' || !person ? 2 : 1}" style="font-size:13px; font-weight:600; border-radius:var(--radius-control); padding:6px 12px; white-space:nowrap;">
+        <button class="btn sm" type="button" data-action="view-recipe" data-recipe-id="${escapeAttr(recipe.id)}" data-instance-id="${escapeAttr(slotInfo.instanceId || '')}" data-day-key="${escapeAttr(dayKey || '')}" data-variant="${escapeAttr(slotInfo.variant || 'original')}" data-target-person="${escapeAttr(person || 'both')}" data-meal-type="${escapeAttr(slot.type || '')}" data-target-serves="${targetServesForCard}" style="font-size:13px; font-weight:600; border-radius:var(--radius-control); padding:6px 12px; white-space:nowrap;">
           View
         </button>
       </div>
