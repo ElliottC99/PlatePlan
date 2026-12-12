@@ -13,6 +13,7 @@ import { renderProfileAllocationCard } from '../components/settings/ProfileAlloc
 import { renderFitScoreTaperingCard, readFitScoreParamsFromDOM, bindFitScoreTaperingListeners } from '../components/settings/FitScoreTaperingCard.js';
 import { renderDietaryExclusionManager } from '../components/settings/DietaryExclusionManager.js';
 import { renderHouseholdSyncCard } from '../components/settings/HouseholdSyncCard.js';
+import { renderSmartImportSettingsCard, readSmartImportSettingsFromDOM, bindSmartImportSettingsListeners } from '../components/settings/SmartImportSettingsCard.js';
 import { renderSystemDisplayCard, renderSettingsContainer } from '../components/profile/ProfileSettingsModal.js';
 import { renderMacroTargetsForm, renderFallbackProductsTable } from './SettingsRenderService.js';
 import { calculateMealSplit } from '../utils/nutritionCalculator.js';
@@ -176,12 +177,14 @@ export function renderSettingsView() {
   const dietaryHtml = renderDietaryExclusionManager(prefs, settings);
   const profileHtml = renderProfileAllocationCard(prefs);
   const taperingHtml = renderFitScoreTaperingCard(prefs);
+  const smartImportHtml = renderSmartImportSettingsCard(prefs);
   const systemHtml = renderSystemDisplayCard(getLocalTheme(), 'v3.39.6 (ES6 Modern)');
   const macrosHtml = renderMacroTargetsForm(prefs.macroTargets);
   const fallbackHtml = renderFallbackProductsTable(prefs.fallbackProducts);
 
-  container.innerHTML = renderSettingsContainer(householdHtml, dietaryHtml, `${profileHtml}${taperingHtml}`, systemHtml, macrosHtml, fallbackHtml);
+  container.innerHTML = renderSettingsContainer(householdHtml, dietaryHtml, `${profileHtml}${taperingHtml}`, `${smartImportHtml}${systemHtml}`, macrosHtml, fallbackHtml);
   bindFitScoreTaperingListeners(container);
+  bindSmartImportSettingsListeners(container);
 
   // Attach Recipe Audit modal listener
   const recipeAuditBtn = container.querySelector('#pp-recipe-audit-btn');
@@ -256,6 +259,7 @@ export function renderSettingsView() {
       }
 
       const fitScoreParams = readFitScoreParamsFromDOM(container);
+      const aiSettings = readSmartImportSettingsFromDOM(container);
       const newTheme = container.querySelector('#pp-setting-theme')?.value || 'system';
       applyTheme(newTheme);
 
@@ -279,6 +283,7 @@ export function renderSettingsView() {
         profiles,
         nutritionTargets,
         fitScoreParams,
+        ...(aiSettings ? { ai: aiSettings } : {}),
         settings: nextSettings
       };
 

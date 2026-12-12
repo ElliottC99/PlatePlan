@@ -15,6 +15,9 @@ export const wizardState = {
   choice: 'manual', // 'manual' | 'bulk'
   activeVariant: 'original', // 'original' | 'enhanced'
   bulkText: '',
+  pastedHtml: '',
+  pendingImages: [],
+  activeAiAbortController: null,
   processingQueue: [],
   currentQueueTotal: 0,
   initialQueueTotal: 0,
@@ -228,13 +231,23 @@ export function getSaveButtonLabel(recipe = wizardState.activeRecipe) {
   return hasDistinctEnhancedVariant(recipe) ? 'Save Both Recipes' : 'Save Original Recipe';
 }
 
+export function abortActiveWizardAiRequest() {
+  if (wizardState.activeAiAbortController) {
+    try { wizardState.activeAiAbortController.abort(); } catch (_e) {}
+    wizardState.activeAiAbortController = null;
+  }
+}
+
 export function resetWizardState() {
+  abortActiveWizardAiRequest();
   wizardState.currentStep = 0;
   wizardState.choice = 'manual';
   wizardState.activeVariant = 'original';
   wizardState.baseOriginalRecipe = null;
   wizardState.variantSnapshots = { original: null, enhanced: null };
   wizardState.bulkText = '';
+  wizardState.pastedHtml = '';
+  wizardState.pendingImages = [];
   wizardState.processingQueue = [];
   wizardState.currentQueueTotal = 0;
   wizardState.initialQueueTotal = 0;
