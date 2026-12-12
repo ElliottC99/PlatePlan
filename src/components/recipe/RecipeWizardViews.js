@@ -188,7 +188,7 @@ export function renderState1BBulk() {
           <label for="wiz-photo-input" class="btn sm ghost" style="margin:0;cursor:pointer;font-size:12px;padding:5px 10px;">
             ${images.length > 0 ? '+ Add / Replace Photo' : 'Choose or Take Photo'}
           </label>
-          <input type="file" id="wiz-photo-input" accept="image/*" multiple style="display:none;" />
+          <input type="file" id="wiz-photo-input" name="wiz-photo-input" accept="image/*" multiple style="display:none;" />
         </div>
         ${previewsHtml}
       </div>
