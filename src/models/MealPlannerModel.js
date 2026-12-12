@@ -97,7 +97,9 @@ export function sanitizeSubstitutions(substitutions) {
         productName: String(sub.productName || ''),
         brand: String(sub.brand || ''),
         price: Number(sub.price || 0),
-        timestamp: Number(sub.timestamp || 0)
+        timestamp: Number(sub.timestamp || 0),
+        ...(sub.convertToWeightVolume ? { convertToWeightVolume: true } : {}),
+        ...(Number(sub.sourceItemWeightG) > 0 ? { sourceItemWeightG: Number(sub.sourceItemWeightG) } : {})
       };
     }
   });

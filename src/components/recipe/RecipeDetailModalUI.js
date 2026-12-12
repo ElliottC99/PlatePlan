@@ -227,6 +227,7 @@ export function renderRecipeDetailModalContent(props = {}) {
   const targetServes = Number(props.targetServes) || baseServes;
   const singleServes = Number(props.singleServes) || 1;
   const instanceId = props.instanceId || null;
+  const dayKey = props.dayKey || '';
   const sourceHtml = props.sourceHtml || '';
   const recipeNotes = String(props.notes ?? activeR.notes ?? r.notes ?? '').trim();
   const ingredientsHtml = props.ingredientsHtml || '';
@@ -263,6 +264,7 @@ export function renderRecipeDetailModalContent(props = {}) {
           <div class="recipe-view-nav-title">
             <h2>${name}</h2>
             <div class="recipe-view-nav-subtitle">
+              ${r.needsFixing ? `<span class="tag" title="${escapeAttr(r.needsFixingNote || 'Excluded from meal plan generation')}" style="background:var(--badge-amber-bg,#fef3c7);color:var(--badge-amber-text,#92400e);border-color:var(--badge-amber-border,#fcd34d);font-weight:700">🚩 Needs Fixing${r.needsFixingNote ? `: ${escapeHtml(r.needsFixingNote)}` : ''}</span>` : ''}
               ${isFav ? '<span class="tag fav-tag" style="background:#fee2e2;color:#ef4444;border-color:#fca5a5;font-weight:600">❤️ Favourite</span>' : ''}
               ${isEnh ? '<span class="tag enhanced-pill">✨ Enhanced</span>' : ''}
               ${activeR.time ? `<span>⏱ ${activeR.time}m prep</span> · ` : ''}
@@ -270,10 +272,13 @@ export function renderRecipeDetailModalContent(props = {}) {
               <span>·</span>
               <span>Serves ${baseServes} baseline</span>
               ${instanceId ? '<span class="tag" style="background:var(--purple-bg);color:var(--purple);font-size:11px">Planned Meal</span>' : ''}
-              ${fitPillHtml}
+              <span data-action="open-math-provenance" data-recipe-id="${escapeAttr(recipeId)}" data-variant="${escapeAttr(variantKey)}" data-meal-type="${escapeAttr(mealType || 'all')}" data-day-key="${escapeAttr(dayKey || '')}" data-instance-id="${escapeAttr(instanceId || '')}" style="cursor:pointer;" title="Tap to inspect Math Provenance">${fitPillHtml}</span>
             </div>
           </div>
           <div class="recipe-view-nav-icons">
+            <button type="button" id="modal-recipe-flag-btn" class="btn sm ${r.needsFixing ? 'secondary' : 'ghost'}" data-action="toggle-needs-fixing" data-recipe-id="${escapeAttr(r.id)}" aria-label="${r.needsFixing ? 'Clear fix flag' : 'Flag recipe for update'}" title="${r.needsFixing ? 'Flagged for update (click to clear)' : 'Flag recipe for update & exclude from meal plans'}" style="padding:5px 9px;font-size:12px;font-weight:700;color:${r.needsFixing ? '#92400e' : 'var(--text2)'};${r.needsFixing ? 'background:var(--badge-amber-bg,#fef3c7);border:1px solid var(--badge-amber-border,#fcd34d);' : ''}">
+              ${r.needsFixing ? '🚩 Flagged' : '🚩 Flag'}
+            </button>
             <button type="button" id="modal-recipe-fav-btn" class="recipe-fav-btn ${favBtnClass}" data-action="toggleRecipeFavourite('${escapeAttr(r.id)}', event, '${escapeAttr(variantKey)}')" data-recipe-id="${escapeAttr(r.id)}" data-variant="${escapeAttr(variantKey)}" aria-label="${isFav ? 'Remove from favourites' : 'Add to favourites'}" title="${isFav ? 'Favourited' : 'Add to favourites'}">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>

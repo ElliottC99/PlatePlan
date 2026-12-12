@@ -38,6 +38,204 @@ export {
   findCulinarySwapCandidates
 };
 
+/**
+ * Default culinary lock classification for Safe Pin & Float Goal-Seek:
+ * Spices, herbs, sauces, aromatics, and baking staples default to 'pinned' (untouched);
+ * primary proteins, carb bases, and cooking fats default to 'float' within strict bounds.
+ */
+export function classifyCulinaryLockDefault(ing) {
+  if (!ing) return 'pinned';
+  const role = ing._role || classifyIngredientRole(ing);
+  if (role === 'primary_protein' || role === 'starch_carb' || role === 'cooking_fat') {
+    const name = String(ing.name || ing.raw || '').toLowerCase();
+    if (/(?:spice|herb|garlic|ginger|chilli|chili|onion|shallot|vinegar|soy sauce|tamari|mustard|stock|broth|salt|pepper|paprika|cumin|coriander|basil|thyme|oregano|baking powder|bicarbonate|yeast|vanilla|cinnamon)/i.test(name)) {
+      return 'pinned';
+    }
+    return 'float';
+  }
+  return 'pinned';
+}
+
+function roundCookableQty(qty, unit) {
+  const u = String(unit || 'g').toLowerCase();
+  if (u === 'qty' || u === '' || u === 'each' || u === 'unit') {
+    return Math.max(0.5, Math.round(qty * 2) / 2);
+  }
+  if (qty <= 25) return Math.max(5, Math.round(qty / 5) * 5);
+  return Math.max(10, Math.round(qty / 10) * 10);
+}
+
+/**
+ * Safe Pin & Float Culinary Goal-Seek: adjusts ONLY unlocked (float) ingredients within
+ * strict cookable culinary bounds (oil >=50% or 5g/ml, carbs +-25%, protein +0%..+40% or
+ * discrete +1 when origQty <= 2) evaluated against RecipeProductSolver + calculateMealFitScore.
+ */
+export function runPinAndFloatGoalSeek(recipe, {
+  pinnedIndices = null,
+  targetScore = 85,
+  targetMealType = 'dinner',
+  products = [],
+  allIngredients = [],
+  options = {}
+} = {}) {
+  const srcIngs = (Array.isArray(recipe.ingredients) && recipe.ingredients.length > 0)
+    ? recipe.ingredients
+    : (recipe.ingredientSections || []).flatMap(s => s.ingredients || []);
+  const baseIngs = JSON.parse(JSON.stringify(srcIngs));
+  const serves = Number(recipe.servings || recipe.serves || 2) || 2;
+  const adjustments = [];
+
+  const evalRecipe = (ings) => {
+    const sim = { ...recipe, ingredients: ings, ingredientSections: [{ sectionTitle: 'Main Ingredients', ingredients: ings }], servings: serves, serves };
+    const solved = solveOptimalRecipeProducts(sim, {
+      products,
+      ingredients: allIngredients,
+      preferences: options.preferences || options.userPrefs || {},
+      mealType: targetMealType,
+      activeProfile: options.activeProfile || 'everyone'
+    });
+    const fit = calculateMealFitScore(sim, targetMealType, { ...options, products, ingredients: allIngredients, variant: 'original' });
+    return {
+      score: Math.round(Number(fit?.score ?? solved?.score ?? 0)),
+      cal: solved?.macros?.cal ?? 0,
+      prot: solved?.macros?.prot ?? 0,
+      carbs: solved?.macros?.carbs ?? 0,
+      fat: solved?.macros?.fat ?? 0,
+      solved
+    };
+  };
+
+  let cur = evalRecipe(baseIngs);
+  const floatCandidates = baseIngs.map((ing, idx) => ({
+    ing,
+    idx,
+    role: classifyIngredientRole(ing),
+    lock: pinnedIndices instanceof Set
+      ? (pinnedIndices.has(idx) ? 'pinned' : 'float')
+      : classifyCulinaryLockDefault(ing)
+  })).filter(c => c.lock === 'float');
+
+  // Step 1: Moderate cooking fats/oils (>= 50% or >= 5g/ml)
+  for (const cand of floatCandidates.filter(c => c.role === 'cooking_fat')) {
+    if (cur.score >= targetScore) break;
+    const origQ = Number(cand.ing.qty ?? cand.ing.amount ?? 0);
+    const u = String(cand.ing.unit || 'ml').toLowerCase();
+    if (!(origQ > 5)) continue;
+    const minQ = Math.max(5, roundCookableQty(origQ * 0.5, u));
+    const nextQ = Math.max(minQ, roundCookableQty(origQ * 0.65, u));
+    if (nextQ >= origQ) continue;
+    const prevQ = cand.ing.qty;
+    cand.ing.qty = nextQ;
+    cand.ing.amount = nextQ;
+    const nextEval = evalRecipe(baseIngs);
+    if (nextEval.score > cur.score) {
+      adjustments.push({
+        id: `adj_gs_fat_${cand.idx}`,
+        type: 'quantity',
+        ingredientIndex: cand.idx,
+        ingredientName: cand.ing.name,
+        originalQty: origQ,
+        proposedQty: nextQ,
+        unit: u,
+        label: `Trim ${cand.ing.name}: ${origQ}${u} ➔ ${nextQ}${u}`,
+        detail: 'Moderates cooking fat within safe 50% culinary floor.',
+        deltaKcal: nextEval.cal - cur.cal,
+        deltaProt: Math.round((nextEval.prot - cur.prot) * 10) / 10,
+        active: true
+      });
+      cur = nextEval;
+    } else {
+      cand.ing.qty = prevQ;
+      cand.ing.amount = prevQ;
+    }
+  }
+
+  // Step 2: Boost primary protein (+20%..+40%, or +1 discrete unit when <= 2)
+  for (const cand of floatCandidates.filter(c => c.role === 'primary_protein')) {
+    if (cur.score >= targetScore) break;
+    const origQ = Number(cand.ing.qty ?? cand.ing.amount ?? 0);
+    const u = String(cand.ing.unit || 'g').toLowerCase();
+    if (!(origQ > 0)) continue;
+    const multipliers = (u === 'qty' && origQ <= 2) ? [1.5] : [1.2, 1.35];
+    let bestStep = null;
+    for (const mult of multipliers) {
+      const nextQ = (u === 'qty' && origQ <= 2) ? Math.min(origQ + 1, Math.ceil(origQ * mult)) : roundCookableQty(origQ * mult, u);
+      if (nextQ <= origQ) continue;
+      const prevQ = cand.ing.qty;
+      cand.ing.qty = nextQ;
+      cand.ing.amount = nextQ;
+      const nextEval = evalRecipe(baseIngs);
+      if (nextEval.score > (bestStep ? bestStep.eval.score : cur.score)) {
+        bestStep = { nextQ, eval: nextEval };
+      }
+      cand.ing.qty = prevQ;
+      cand.ing.amount = prevQ;
+    }
+    if (bestStep) {
+      cand.ing.qty = bestStep.nextQ;
+      cand.ing.amount = bestStep.nextQ;
+      adjustments.push({
+        id: `adj_gs_prot_${cand.idx}`,
+        type: 'quantity',
+        ingredientIndex: cand.idx,
+        ingredientName: cand.ing.name,
+        originalQty: origQ,
+        proposedQty: bestStep.nextQ,
+        unit: u,
+        label: `Boost ${cand.ing.name}: ${origQ}${u} ➔ ${bestStep.nextQ}${u}`,
+        detail: 'Lifts protein density within safe culinary bounds (+40% max).',
+        deltaKcal: bestStep.eval.cal - cur.cal,
+        deltaProt: Math.round((bestStep.eval.prot - cur.prot) * 10) / 10,
+        active: true
+      });
+      cur = bestStep.eval;
+    }
+  }
+
+  // Step 3: Tune carb base within +-25%
+  for (const cand of floatCandidates.filter(c => c.role === 'starch_carb')) {
+    if (cur.score >= targetScore) break;
+    const origQ = Number(cand.ing.qty ?? cand.ing.amount ?? 0);
+    const u = String(cand.ing.unit || 'g').toLowerCase();
+    if (!(origQ > 0)) continue;
+    let bestStep = null;
+    for (const mult of [0.8, 0.75, 1.15]) {
+      const nextQ = roundCookableQty(origQ * mult, u);
+      if (nextQ === origQ) continue;
+      const prevQ = cand.ing.qty;
+      cand.ing.qty = nextQ;
+      cand.ing.amount = nextQ;
+      const nextEval = evalRecipe(baseIngs);
+      if (nextEval.score > (bestStep ? bestStep.eval.score : cur.score)) {
+        bestStep = { nextQ, eval: nextEval };
+      }
+      cand.ing.qty = prevQ;
+      cand.ing.amount = prevQ;
+    }
+    if (bestStep) {
+      cand.ing.qty = bestStep.nextQ;
+      cand.ing.amount = bestStep.nextQ;
+      adjustments.push({
+        id: `adj_gs_carb_${cand.idx}`,
+        type: 'quantity',
+        ingredientIndex: cand.idx,
+        ingredientName: cand.ing.name,
+        originalQty: origQ,
+        proposedQty: bestStep.nextQ,
+        unit: u,
+        label: `Tune ${cand.ing.name}: ${origQ}${u} ➔ ${bestStep.nextQ}${u}`,
+        detail: 'Balances carbohydrate portion within ±25% culinary bounds.',
+        deltaKcal: bestStep.eval.cal - cur.cal,
+        deltaProt: Math.round((bestStep.eval.prot - cur.prot) * 10) / 10,
+        active: true
+      });
+      cur = bestStep.eval;
+    }
+  }
+
+  return { workingIngredients: baseIngs, adjustments, evalResult: cur };
+}
+
 function buildRoutePlan({
   routeId,
   name,
@@ -296,13 +494,73 @@ function buildRoutePlan({
   };
 
   // Mode Execution:
-  if (mode === 'protein') {
-    // Route 2: High Protein Boost
+  const swapPreferences = options?.swapPreferences || {};
+  if (mode === 'swaps') {
+    // Route 1: Swap Only — live Pantry & learned household swaps without altering quantities
+    workingIngredients.forEach(item => {
+      const cands = findCulinarySwapCandidates(item, { products, allIngredients, swapPreferences });
+      if (cands.length > 0) {
+        const best = cands[0];
+        const taxonomy = resolvePantryTaxonomy(item, { ingredients: allIngredients, products });
+        const q = Number(item.qty ?? item.amount ?? 1) || 1;
+        const u = String(item.unit || 'g').toLowerCase();
+        const gramsPerServing = toGrams(q, u, item.name) / proposedServings;
+        const dKcal = Math.round((best.deltaKcalPer100g || 0) * (gramsPerServing / 100));
+        const dProt = Math.round((best.deltaProtPer100g || 0) * (gramsPerServing / 100) * 10) / 10;
+        const origLabelName = item.name;
+        item.name = best.productName || best.rootItem || item.name;
+        if (best.ingredientId) item.ingredientId = best.ingredientId;
+        if (best.subtypeId) item.subtypeId = best.subtypeId;
+        delete item.productId;
+        adjustments.push({
+          id: `adj_swap_${origLabelName}`,
+          type: 'swap',
+          ingredientName: origLabelName,
+          originalName: origLabelName,
+          swapTo: best.productName || best.rootItem,
+          originalQty: q,
+          proposedQty: q,
+          unit: u,
+          label: `${best.isLearned ? '⭐ ' : ''}Swap ${origLabelName} ➔ ${best.productName || best.rootItem}`,
+          detail: best.isLearned
+            ? 'Uses your learned household enhancement preference.'
+            : 'Uses a leaner / higher-protein sibling already in your Pantry.',
+          deltaKcal: dKcal,
+          deltaProt: dProt,
+          selectedSwap: best,
+          selectedSwapProduct: best.productId || best.productName,
+          taxonomy,
+          postTaxonomy: {
+            ingredientId: best.ingredientId || null,
+            subtypeId: best.subtypeId || null,
+            categoryId: best.categoryId || null,
+            category: best.category || taxonomy.category,
+            rootItem: best.rootItem || best.productName,
+            subtype: best.subtype || null
+          },
+          swapCandidates: cands,
+          active: true
+        });
+      }
+    });
+  } else if (mode === 'goal_seek') {
+    // Route 3: Safe Pin & Float Culinary Goal-Seek
+    const gs = runPinAndFloatGoalSeek(recipe, {
+      pinnedIndices: options?.pinnedIndices instanceof Set ? options.pinnedIndices : null,
+      targetScore: 85,
+      targetMealType,
+      products,
+      allIngredients,
+      options
+    });
+    workingIngredients.splice(0, workingIngredients.length, ...gs.workingIngredients);
+    adjustments.push(...gs.adjustments);
+  } else if (mode === 'protein') {
+    runSwaps();
     runFatModeration(targets.targetKcal);
     runProteinScaling(1.2);
     runCarbBalancing();
   } else if (mode === 'servings') {
-    // Route 3: Rebalanced Servings
     if (proposedServings === initialServings && currentKcal > 600) {
       proposedServings = initialServings + 1;
       currentMacros = calculateBatchMacros(workingIngredients, proposedServings, { products, allIngredients });
@@ -321,40 +579,14 @@ function buildRoutePlan({
     runFatModeration(targets.targetKcal);
     runProteinScaling(1.0);
   } else {
-    // Route 1 (Default): Balanced Quantity Tuning
+    // Default (Balanced / Lean & Boost)
+    runSwaps();
     runFatModeration(targets.maxKcal);
     runProteinScaling(1.0);
     runCarbBalancing();
   }
 
-  // Fallback Lever 5: Lean Protein Addition (If no primary protein in recipe at all)
-  if (currentProt < 25 && workingIngredients.filter(i => i._role === 'primary_protein').length === 0) {
-    const boosterName = 'Firm Tofu (or Diced Chicken Breast)';
-    const boosterQty = quantizeQuantity(125 * proposedServings, 'g');
-    adjustments.push({
-      id: 'adj_add_protein',
-      type: 'addition',
-      ingredientName: boosterName,
-      proposedQty: boosterQty,
-      unit: 'g',
-      label: `Add protein booster: +${boosterQty}g ${boosterName}`,
-      detail: `Infuses +24g protein per serving to meet minimum household nutritional targets.`,
-      deltaKcal: +140,
-      deltaProt: +24,
-      taxonomy: {
-        category: 'Refrigerated & Dairy',
-        rootItem: boosterName,
-        subtype: 'Firm Tofu',
-        productName: 'Organic Firm Tofu 280g'
-      },
-      active: true
-    });
-    currentKcal += 140;
-    currentProt += 24;
-  }
-
-  // Attach safe culinary swap candidates to adjustments
-  const swapPreferences = options?.swapPreferences || {};
+  // Attach safe culinary swap candidates to quantity adjustments
   adjustments.forEach(adj => {
     if (adj.type === 'quantity') {
       const origItem = workingIngredients.find(i => i.name === adj.ingredientName);
@@ -366,7 +598,7 @@ function buildRoutePlan({
 
   // Also check remaining ingredients for optional lighter culinary alternatives
   workingIngredients.forEach(item => {
-    const hasAdj = adjustments.some(a => a.ingredientName === item.name);
+    const hasAdj = adjustments.some(a => a.ingredientName === item.name || a.originalName === item.name);
     if (!hasAdj) {
       const candidates = findCulinarySwapCandidates(item, { products, allIngredients, swapPreferences });
       if (candidates.length > 0) {
@@ -391,31 +623,46 @@ function buildRoutePlan({
     }
   });
 
-  const finalMacros = {
-    perServing: {
-      calories: Math.max(100, Math.round(currentKcal)),
-      protein: Math.max(5, Math.round(currentProt * 10) / 10),
-      carbs: Math.max(10, Math.round(currentMacros.perServing.carbs)),
-      fat: Math.max(5, Math.round(currentMacros.perServing.fat)),
-      cal: Math.max(100, Math.round(currentKcal)),
-      prot: Math.max(5, Math.round(currentProt * 10) / 10)
-    },
-    total: {
-      cal: Math.round(currentKcal * proposedServings),
-      prot: Math.round(currentProt * proposedServings),
-      carb: Math.round(currentMacros.perServing.carbs * proposedServings),
-      fat: Math.round(currentMacros.perServing.fat * proposedServings)
-    }
-  };
-
-  const simulatedEnhanced = buildEnhancedRecipePayload(recipe, workingIngredients, proposedServings, adjustments, finalMacros);
+  // Evaluate strictly via RecipeProductSolver + calculateMealFitScore (zero synthetic floors)
+  const preliminaryEnhanced = buildEnhancedRecipePayload(recipe, workingIngredients, proposedServings, adjustments, null);
   const simulatedRecipe = {
     ...recipe,
-    enhanced: simulatedEnhanced,
+    enhanced: preliminaryEnhanced,
     _variant: 'enhanced'
   };
-  const simFit = calculateMealFitScore(simulatedRecipe, targetMealType, { ...options, variant: 'enhanced' });
-  const predictedScore = Math.max(beforeScore, Math.round(Number(simFit?.score) || beforeScore));
+  const solvedEnh = solveOptimalRecipeProducts(simulatedRecipe, {
+    variant: 'enhanced',
+    mealType: targetMealType,
+    activeProfile: options?.activeProfile || 'everyone',
+    products,
+    ingredients: allIngredients,
+    preferences: options?.preferences || options?.userPrefs || {}
+  });
+  const simFit = calculateMealFitScore(simulatedRecipe, targetMealType, { ...options, products, ingredients: allIngredients, variant: 'enhanced' });
+
+  const solvedCal = solvedEnh?.macros?.cal ?? Math.round(currentKcal || 0);
+  const solvedProt = solvedEnh?.macros?.prot ?? Math.round((currentProt || 0) * 10) / 10;
+  const solvedCarbs = solvedEnh?.macros?.carbs ?? Math.round(currentMacros?.perServing?.carbs || 0);
+  const solvedFat = solvedEnh?.macros?.fat ?? Math.round(currentMacros?.perServing?.fat || 0);
+
+  const finalMacros = {
+    perServing: {
+      calories: Math.max(0, Math.round(solvedCal)),
+      protein: Math.max(0, Math.round(solvedProt * 10) / 10),
+      carbs: Math.max(0, Math.round(solvedCarbs * 10) / 10),
+      fat: Math.max(0, Math.round(solvedFat * 10) / 10),
+      cal: Math.max(0, Math.round(solvedCal)),
+      prot: Math.max(0, Math.round(solvedProt * 10) / 10)
+    },
+    total: {
+      cal: Math.round(Math.max(0, solvedCal) * proposedServings),
+      prot: Math.round(Math.max(0, solvedProt) * proposedServings),
+      carb: Math.round(Math.max(0, solvedCarbs) * proposedServings),
+      fat: Math.round(Math.max(0, solvedFat) * proposedServings)
+    }
+  };
+  const simulatedEnhanced = buildEnhancedRecipePayload(recipe, workingIngredients, proposedServings, adjustments, finalMacros);
+  const predictedScore = Math.round(Number(simFit?.score ?? solvedEnh?.score ?? 0));
 
   return {
     id: routeId,
@@ -499,13 +746,13 @@ export function generateEnhancementPlan(recipe, options = {}) {
   const initialFit = calculateMealFitScore(recipe, targetMealType, { ...options, variant: 'original' });
   const beforeScore = Math.round(Number(initialFit?.score) || 0);
 
-  // Build candidate routes (Quantity-focused)
+  // Build 3 distinct Hybrid Workspace routes: Swap Only, Lean & Boost, Pin & Float Goal-Seek
   const r1 = buildRoutePlan({
-    routeId: 'route_balanced',
-    name: 'Route 1: Balanced Quantity Tuning',
-    badge: '⚖️ Balanced',
-    description: 'Reaches goal through balanced portion tuning and light cooking fat moderation.',
-    mode: 'balanced',
+    routeId: 'route_swaps',
+    name: 'Swap Only',
+    badge: '🔄 Swap Only',
+    description: 'Uses your learned household swaps and leaner Pantry siblings without changing quantities.',
+    mode: 'swaps',
     recipe,
     initialServings: currentServings,
     targets,
@@ -518,11 +765,11 @@ export function generateEnhancementPlan(recipe, options = {}) {
   });
 
   const r2 = buildRoutePlan({
-    routeId: 'route_protein',
-    name: 'Route 2: High Protein Boost',
-    badge: '💪 Protein',
-    description: 'Reaches goal by scaling protein cut (fillet, patty, or chicken) to household targets.',
-    mode: 'protein',
+    routeId: 'route_balanced',
+    name: 'Lean & Boost',
+    badge: '⚖️ Lean & Boost',
+    description: 'Combines smart Pantry swaps with balanced protein scaling and light cooking fat moderation.',
+    mode: 'balanced',
     recipe,
     initialServings: currentServings,
     targets,
@@ -535,11 +782,11 @@ export function generateEnhancementPlan(recipe, options = {}) {
   });
 
   const r3 = buildRoutePlan({
-    routeId: 'route_servings',
-    name: 'Route 3: Rebalanced Servings',
-    badge: '🍽️ Servings',
-    description: 'Reaches goal by re-portioning batch count to optimize per-serving calorie density.',
-    mode: 'servings',
+    routeId: 'route_goal_seek',
+    name: 'Pin & Float Goal-Seek',
+    badge: '🎯 Goal-Seek',
+    description: 'Protects pinned spices/sauces and floats only unlocked proteins, carbs, and fats within safe culinary bounds.',
+    mode: 'goal_seek',
     recipe,
     initialServings: currentServings,
     targets,
@@ -552,28 +799,12 @@ export function generateEnhancementPlan(recipe, options = {}) {
   });
 
   const candidateRoutes = [r1, r2, r3].filter(Boolean);
+  const uniqueRoutes = candidateRoutes;
 
-  // De-duplicate routes with identical adjustment signatures
-  const seenSignatures = new Set();
-  const uniqueRoutes = [];
-  candidateRoutes.forEach(r => {
-    const sig = (r.adjustments || []).map(a => `${a.type}:${a.ingredientName || a.label}:${a.proposedQty || ''}`).sort().join('|');
-    if (sig && !seenSignatures.has(sig)) {
-      seenSignatures.add(sig);
-      uniqueRoutes.push(r);
-    }
-  });
-
-  // Filter routes reaching target tier (>= 85% or improving)
-  let qualifyingRoutes = uniqueRoutes.filter(r => r.predictedScore >= 85);
-  if (qualifyingRoutes.length === 0) {
-    qualifyingRoutes = uniqueRoutes.length > 0 ? [uniqueRoutes[0]] : candidateRoutes;
-  }
-
-  // Sort qualifying routes by score descending
-  qualifyingRoutes.sort((a, b) => b.predictedScore - a.predictedScore);
-
-  const primaryRoute = qualifyingRoutes[0] || r1;
+  // Keep all 3 Hybrid Workspace routes selectable (Swap Only, Lean & Boost, Goal-Seek)
+  // while selecting the highest-scoring route as the default active tab.
+  const rankedRoutes = [...uniqueRoutes].sort((a, b) => b.predictedScore - a.predictedScore);
+  const primaryRoute = rankedRoutes[0] || r1;
 
   return {
     recipeId: recipe.id,
@@ -587,7 +818,7 @@ export function generateEnhancementPlan(recipe, options = {}) {
     adjustments: primaryRoute.adjustments,
     enhancedRecipePayload: primaryRoute.enhancedRecipePayload,
     selectedRouteId: primaryRoute.id,
-    routes: qualifyingRoutes
+    routes: uniqueRoutes
   };
 }
 
@@ -688,12 +919,12 @@ export function buildEnhancedRecipePayload(originalRecipe, adjustedIngredients, 
     .join('; ');
 
   const perServing = calculatedMacros?.perServing || {
-    calories: 620,
-    protein: 42,
-    carbs: 60,
-    fat: 18,
-    cal: 620,
-    prot: 42
+    calories: 0,
+    protein: 0,
+    carbs: 0,
+    fat: 0,
+    cal: 0,
+    prot: 0
   };
 
   const total = calculatedMacros?.total || {

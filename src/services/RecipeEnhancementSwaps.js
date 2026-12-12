@@ -115,34 +115,55 @@ export function findCulinarySwapCandidates(item, { products = [], allIngredients
   const seenProductIds = new Set();
   if (matchedId) seenProductIds.add(matchedId);
 
-  // 1. Household Swap Learning Memory (Top priority)
+  // 1. Household Swap Learning Memory (Top priority — abstract taxonomy first, legacy productId fallback)
   const ingKey = rawIngName.trim().replace(/[^a-z0-9]/g, '_');
-  const learned = swapPreferences[ingKey] || (matchedId ? swapPreferences[matchedId] : null);
-  if (learned && learned.preferredProductId && !seenProductIds.has(String(learned.preferredProductId).toLowerCase())) {
-    const prod = products.find(p => String(p.id) === String(learned.preferredProductId));
+  const learned = swapPreferences[ingKey]
+    || (item.ingredientId ? swapPreferences[String(item.ingredientId)] : null)
+    || (matchedId ? swapPreferences[matchedId] : null);
+  if (learned) {
+    let prod = null;
+    if (learned.preferredSubtypeId) {
+      prod = products.find(p =>
+        p && p.id && !seenProductIds.has(String(p.id).toLowerCase()) &&
+        (String(p.subTypeId) === String(learned.preferredSubtypeId) || String(p.subtypeId) === String(learned.preferredSubtypeId))
+      );
+    }
+    if (!prod && learned.preferredIngredientId) {
+      prod = products.find(p =>
+        p && p.id && !seenProductIds.has(String(p.id).toLowerCase()) &&
+        String(p.ingredientId) === String(learned.preferredIngredientId)
+      );
+    }
+    if (!prod && learned.preferredProductId && !seenProductIds.has(String(learned.preferredProductId).toLowerCase())) {
+      prod = products.find(p => p && String(p.id) === String(learned.preferredProductId));
+    }
     if (prod) {
       seenProductIds.add(String(prod.id).toLowerCase());
       const pKcal = Number(prod.cal || prod.calories || prod.kcal || prod.macros?.calories || 0);
       const pProt = Number(prod.prot || prod.protein || prod.macros?.protein || 0);
       const origKcal = Number(matchedProd?.cal || matchedProd?.calories || matchedProd?.kcal || matchedProd?.macros?.calories || 0);
       const origProt = Number(matchedProd?.prot || matchedProd?.protein || matchedProd?.macros?.protein || 0);
+      const targetDef = allIngredients.find(i => String(i.id) === String(learned.preferredIngredientId || prod.ingredientId));
       candidates.push({
         productId: prod.id,
         productName: prod.name,
+        ingredientId: learned.preferredIngredientId || prod.ingredientId || null,
+        subtypeId: learned.preferredSubtypeId || prod.subTypeId || prod.subtypeId || null,
+        categoryId: prod.categoryId || targetDef?.categoryId || null,
         subtype: learned.preferredSubtype || prod.subtype || 'Preferred Substitute',
-        category: prod.category || 'Dairy & Eggs',
-        rootItem: learned.preferredRootItem || prod.rootItem || item.name,
+        category: prod.category || targetDef?.category || 'Pantry',
+        rootItem: learned.preferredRootItem || learned.preferredName || targetDef?.name || prod.rootItem || item.name,
         kcalPer100g: pKcal,
         protPer100g: pProt,
         deltaKcalPer100g: pKcal - origKcal,
         deltaProtPer100g: Math.round((pProt - origProt) * 10) / 10,
         isLearned: true,
-        label: `⭐ ${prod.name} (${Math.round(pKcal - origKcal)} kcal/100g)`
+        label: `⭐ ${learned.preferredName || prod.name} (${Math.round(pKcal - origKcal)} kcal/100g)`
       });
     }
   }
 
-  // 2. Query Pantry Bank Hierarchy
+  // 2. Query Pantry Bank Hierarchy (same root item siblings + higher protein / lower kcal efficiency)
   const ingDef = allIngredients.find(i => String(i.id) === String(item.ingredientId)) ||
                  allIngredients.find(i => String(i.name || '').toLowerCase() === rawIngName);
 
@@ -151,21 +172,24 @@ export function findCulinarySwapCandidates(item, { products = [], allIngredients
       if (!p || !p.id) return false;
       if (seenProductIds.has(String(p.id).toLowerCase())) return false;
       const matchesIng = String(p.ingredientId) === String(ingDef.id);
-      const matchesSub = Array.isArray(ingDef.subtypes) && ingDef.subtypes.some(s => String(s.id) === String(p.subTypeId));
+      const matchesSub = Array.isArray(ingDef.subtypes) && ingDef.subtypes.some(s => String(s.id) === String(p.subTypeId || p.subtypeId));
       return matchesIng || matchesSub;
     });
 
     siblingProducts.forEach(prod => {
       const pKcal = Number(prod.cal || prod.calories || prod.kcal || prod.macros?.calories || 0);
       const origKcal = Number(matchedProd?.cal || matchedProd?.calories || matchedProd?.kcal || matchedProd?.macros?.calories || 0);
-      // Strictly prevent self-swap or zero-benefit swap
-      if (pKcal < origKcal - 15) {
+      const pProt = Number(prod.prot || prod.protein || prod.macros?.protein || 0);
+      const origProt = Number(matchedProd?.prot || matchedProd?.protein || matchedProd?.macros?.protein || 0);
+      // Include leaner siblings OR meaningfully higher-protein siblings
+      if (pKcal < origKcal - 15 || (pProt > origProt + 3 && pKcal <= origKcal + 25)) {
         seenProductIds.add(String(prod.id).toLowerCase());
-        const pProt = Number(prod.prot || prod.protein || prod.macros?.protein || 0);
-        const origProt = Number(matchedProd?.prot || matchedProd?.protein || matchedProd?.macros?.protein || 0);
         candidates.push({
           productId: prod.id,
           productName: prod.name,
+          ingredientId: prod.ingredientId || ingDef.id || null,
+          subtypeId: prod.subTypeId || prod.subtypeId || null,
+          categoryId: prod.categoryId || ingDef.categoryId || null,
           subtype: prod.subtype || ingDef.name,
           category: prod.category || ingDef.category || 'Pantry',
           rootItem: ingDef.name,
@@ -180,49 +204,41 @@ export function findCulinarySwapCandidates(item, { products = [], allIngredients
     });
   }
 
-  // 3. Curated Opportunities fallback (safely guarded against self-swaps)
+  // 3. Curated Opportunities fallback — ONLY when a real live Pantry product matches (zero synthetic productId:null entries)
   for (const opp of SWAP_OPPORTUNITIES) {
     if (opp.match.test(rawIngName) && !opp.exclude.test(rawIngName)) {
-      // Discard if the current product already matches target (prevents Cheddar self-swap!)
       const alreadyMatchesTarget = opp.exclude.test(matchedName);
       if (alreadyMatchesTarget) continue;
 
       let matchedPantryProd = null;
       if (opp.productSearchRegex) {
-        matchedPantryProd = products.find(p => 
+        matchedPantryProd = products.find(p =>
           opp.productSearchRegex.test(p.name || '') && !seenProductIds.has(String(p.id).toLowerCase())
         );
       }
       if (matchedPantryProd) {
         seenProductIds.add(String(matchedPantryProd.id).toLowerCase());
         const pKcal = Number(matchedPantryProd.cal || matchedPantryProd.calories || matchedPantryProd.kcal || 0);
-        const origKcal = Number(matchedProd?.cal || matchedProd?.calories || matchedProd?.kcal || (pKcal - opp.kcalPer100gDiff));
+        const origKcal = Number(matchedProd?.cal || matchedProd?.calories || matchedProd?.kcal || 0);
+        const pProt = Number(matchedPantryProd.protein || matchedPantryProd.prot || 0);
+        const origProt = Number(matchedProd?.protein || matchedProd?.prot || 0);
+        const deltaKcal = origKcal > 0 ? Math.round(pKcal - origKcal) : opp.kcalPer100gDiff;
+        const deltaProt = origKcal > 0 ? Math.round((pProt - origProt) * 10) / 10 : opp.protPer100gDiff;
         candidates.push({
           productId: matchedPantryProd.id,
           productName: matchedPantryProd.name,
-          subtype: opp.targetTaxonomy?.subtype || opp.swapTo,
-          category: opp.targetTaxonomy?.category || 'General',
+          ingredientId: matchedPantryProd.ingredientId || null,
+          subtypeId: matchedPantryProd.subTypeId || matchedPantryProd.subtypeId || null,
+          categoryId: matchedPantryProd.categoryId || null,
+          subtype: opp.targetTaxonomy?.subtype || matchedPantryProd.subtype || opp.swapTo,
+          category: matchedPantryProd.category || opp.targetTaxonomy?.category || 'General',
           rootItem: opp.targetTaxonomy?.rootItem || item.name,
           kcalPer100g: pKcal,
-          protPer100g: Number(matchedPantryProd.protein || matchedPantryProd.prot || 0),
-          deltaKcalPer100g: opp.kcalPer100gDiff,
-          deltaProtPer100g: opp.protPer100gDiff,
+          protPer100g: pProt,
+          deltaKcalPer100g: deltaKcal,
+          deltaProtPer100g: deltaProt,
           isLearned: false,
-          label: `${matchedPantryProd.name} (${opp.kcalPer100gDiff} kcal/100g)`
-        });
-      } else {
-        candidates.push({
-          productId: null,
-          productName: opp.targetTaxonomy?.productName || opp.swapTo,
-          subtype: opp.targetTaxonomy?.subtype || opp.swapTo,
-          category: opp.targetTaxonomy?.category || 'General',
-          rootItem: opp.targetTaxonomy?.rootItem || item.name,
-          kcalPer100g: 0,
-          protPer100g: 0,
-          deltaKcalPer100g: opp.kcalPer100gDiff,
-          deltaProtPer100g: opp.protPer100gDiff,
-          isLearned: false,
-          label: `${opp.swapTo} (${opp.kcalPer100gDiff} kcal/100g)`
+          label: `${matchedPantryProd.name} (${deltaKcal} kcal/100g)`
         });
       }
     }

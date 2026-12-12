@@ -218,10 +218,84 @@ function inferIngredientWeightByName(name) {
   return DEFAULT_ITEM_GRAMS;
 }
 
+const ALREADY_WEIGHT_OR_VOLUME_UNITS = new Set([
+  'g', 'gram', 'grams', 'kg', 'kilogram', 'kilograms', 'oz', 'lb', 'lbs',
+  'ml', 'millilitre', 'millilitres', 'milliliter', 'milliliters', 'l', 'litre', 'litres', 'liter', 'liters', 'fl oz'
+]);
+
+/**
+ * Resolves the single-item weight (in grams/ml) of a pantry product from
+ * explicit itemWeight/item_weight, drainedWeight, or packSize / itemCount.
+ */
+export function resolveProductItemWeight(product) {
+  if (!product || typeof product !== 'object') return 0;
+  const direct = Number(product.itemWeight ?? product.item_weight ?? 0);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const drained = Number(product.drainedWeight ?? product.drained_weight ?? 0);
+  const count = Number(product.itemCount ?? product.item_count ?? product.packCount ?? product.itemsPerPack ?? 0);
+  if (Number.isFinite(drained) && drained > 0) {
+    return count > 1 ? Math.round((drained / count) * 10) / 10 : drained;
+  }
+  const packSize = Number(product.packSize ?? product.pack_size ?? 0);
+  const packUnit = String(product.packUnit ?? product.pack_unit ?? '').toLowerCase();
+  if (Number.isFinite(packSize) && packSize > 0 && count > 0 && (packUnit === 'g' || packUnit === 'ml' || packUnit === 'kg' || packUnit === 'l')) {
+    const totalG = (packUnit === 'kg' || packUnit === 'l') ? packSize * 1000 : packSize;
+    return Math.round((totalG / count) * 10) / 10;
+  }
+  return 0;
+}
+
+/**
+ * Converts a count/discrete recipe line quantity (e.g. `2 qty tomatoes`) into its
+ * weight (`g`) or volume (`ml`) equivalent using the original product's itemWeight
+ * (or standard produce weight fallback) when swapping products in a meal plan.
+ * Lines already in weight/volume (`g`, `kg`, `ml`, `l`, etc.) are returned unchanged.
+ */
+export function resolveSwapWeightOrVolume({
+  qty,
+  unit = '',
+  ingredientName = '',
+  originalProduct = null,
+  sourceItemWeightG = 0,
+  targetProduct = null
+} = {}) {
+  const numQty = Number(qty) || 0;
+  const rawUnit = String(unit || '').trim();
+  const normUnit = normaliseUnitName(rawUnit);
+
+  if (numQty <= 0) {
+    return { qty: numQty, unit: rawUnit || 'g', converted: false };
+  }
+  if (ALREADY_WEIGHT_OR_VOLUME_UNITS.has(normUnit)) {
+    return { qty: numQty, unit: rawUnit, converted: false };
+  }
+
+  const origWeight = Number(sourceItemWeightG) > 0
+    ? Number(sourceItemWeightG)
+    : resolveProductItemWeight(originalProduct);
+  const gramsOrMl = toGrams(numQty, rawUnit || 'qty', ingredientName, origWeight);
+  if (!(gramsOrMl > 0)) {
+    return { qty: numQty, unit: rawUnit || 'qty', converted: false };
+  }
+
+  const tgtPackUnit = String(targetProduct?.packUnit || targetProduct?.pack_unit || '').toLowerCase();
+  const origPackUnit = String(originalProduct?.packUnit || originalProduct?.pack_unit || '').toLowerCase();
+  const isLiquid = tgtPackUnit === 'ml' || tgtPackUnit === 'l'
+    || origPackUnit === 'ml' || origPackUnit === 'l'
+    || isLiquidIngredient(ingredientName);
+
+  return {
+    qty: Math.round(gramsOrMl),
+    unit: isLiquid ? 'ml' : 'g',
+    converted: true
+  };
+}
+
 if (typeof window !== 'undefined') {
   window.UnitConversionService = {
     convertToStrictUnit,
     toGrams,
+    resolveSwapWeightOrVolume,
     isLiquidIngredient,
     isNonDiscreteBulkIngredient,
     getIngredientDensity

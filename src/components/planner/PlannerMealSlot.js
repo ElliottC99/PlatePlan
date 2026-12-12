@@ -58,7 +58,7 @@ export function renderSlotRow(options) {
   if (showRecipe) {
     const rId = recipe?.id || '';
     slotActionsHtml = `<div class="slot-actions">
-      <span class="slot-macro">${calStr}</span>
+      <span class="slot-macro" data-action="open-math-provenance" data-recipe-id="${escapeAttr(rId)}" data-variant="${escapeAttr(variant)}" data-meal-type="${escapeAttr(String(slotKey || '').replace(/[EC]$/i, '') || 'all')}" data-active-profile="${escapeAttr(rowPerson === 'e' ? 'elliott' : (rowPerson === 'c' ? 'chloe' : 'everyone'))}" data-day-key="${day}" data-slot="${escapeAttr(slotKey)}" data-instance-id="${escapeAttr(instanceId)}" style="cursor:pointer;" title="Tap to inspect Math Provenance">${calStr}</span>
       <button class="btn sm primary" data-action="view-meal-detail" data-recipe-id="${escapeAttr(rId)}" data-instance-id="${escapeAttr(instanceId)}" data-variant="${escapeAttr(variant)}">View</button>
       <button class="btn sm ghost" data-action="swap-slot" data-day="${day}" data-slot="${escapeAttr(slotKey)}">Swap</button>
       <button class="btn sm ghost" data-action="planned-meal-actions" data-day="${day}" data-slot="${escapeAttr(slotKey)}">More</button>

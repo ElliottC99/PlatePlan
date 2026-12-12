@@ -144,10 +144,18 @@ export function extractSlotProductOverrides(plan, eventIds = []) {
     });
   }
 
+  const normalizeOverrideVal = (v) => {
+    if (v && typeof v === 'object') {
+      if (v.convertToWeightVolume) return v;
+      return v.productId || v.id;
+    }
+    return v;
+  };
+
   // 1. Unscoped global manual swaps (keys without ':')
   for (const [k, v] of Object.entries(substitutions)) {
     if (!v || k.includes(':')) continue;
-    overrides[k] = typeof v === 'object' ? (v.productId || v.id) : v;
+    overrides[k] = normalizeOverrideVal(v);
     hasAny = true;
   }
 
@@ -158,7 +166,7 @@ export function extractSlotProductOverrides(plan, eventIds = []) {
     for (const [k, v] of Object.entries(substitutions)) {
       if (!v || !k.startsWith(p)) continue;
       const lineKey = k.slice(p.length);
-      overrides[lineKey] = typeof v === 'object' ? (v.productId || v.id) : v;
+      overrides[lineKey] = normalizeOverrideVal(v);
       hasAny = true;
     }
   }
@@ -271,7 +279,7 @@ export function generateMealPlan(options = {}) {
   const rawRecipes = Array.isArray(options.recipes) ? options.recipes : (getState()?.recipes || []);
   const allRecipes = [];
   rawRecipes.forEach(r => {
-    if (!r || !r.id) return;
+    if (!r || !r.id || r.needsFixing) return;
     allRecipes.push({ ...r, _variant: 'original' });
     if (r.enhanced && typeof r.enhanced === 'object') {
       allRecipes.push({
@@ -713,7 +721,8 @@ export async function generatePlan() {
 
 export function generateWeeklyPlan(options = {}) {
   const storeState = (typeof getState === 'function') ? getState() : {};
-  const recipes = options.recipes || storeState.recipes || [];
+  const rawRecipes = options.recipes || storeState.recipes || [];
+  const recipes = rawRecipes.filter(r => !r?.needsFixing);
   if (!recipes || recipes.length === 0) throw new Error('No recipes available in state to generate meal plan.');
 
   const numDays = typeof options.days === 'number' ? options.days : (Array.isArray(options.days) ? options.days.length : 7);

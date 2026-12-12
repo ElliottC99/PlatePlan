@@ -522,9 +522,9 @@ export async function onSaveRecipe(modalWrap, { renderWizardModal = () => {}, sh
     }
     updateRecipeInStore(recipeToSave);
 
+    // Learn aliases strictly from Original recipe ingredients (never Enhanced swaps)
     const resolvedForLearning = [
-      ...(recipeToSave.ingredients || []),
-      ...(recipeToSave.enhanced?.ingredients || [])
+      ...(recipeToSave.ingredients || [])
     ];
     for (const ing of resolvedForLearning) {
       if (ing.ingredientId && (ing.raw || ing.name) && !ing._aliasPromptHandled) {

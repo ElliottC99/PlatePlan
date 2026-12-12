@@ -13,6 +13,7 @@ import { getState, setRecipes, updateRecipeInStore, setCurrentPlan } from '../st
 import { resolveHouseholdProfileTargets } from '../store/coreState.js';
 import { normalizeMethodSteps, escapeHtml } from '../utils/stringUtils.js';
 import { solveOptimalRecipeProducts, buildRecipeLineKeys, invalidateSolverCache } from './RecipeProductSolver.js';
+import { resolveSwapWeightOrVolume } from './UnitConversionService.js';
 import { extractSlotProductOverrides } from './MealPlanGeneratorService.js';
 import { openEnhancementModal } from '../components/recipe/RecipeEnhancementModalUI.js';
 import { saveRecipe, saveCurrentPlan } from './HouseholdRepository.js';
@@ -313,8 +314,8 @@ export function updateRecipePreviewScale(val) {
       const activeR = isEnh ? { ...r, ...r.enhanced, ingredients: r.enhanced.ingredients || r.ingredients } : r;
       const scaleMultiplier = computeRecipeScaleMultiplier(activeR, previewState.servingMode, previewState.targetServes, previewState.singleServes);
       const rawIngs = activeR.ingredients || activeR.parsedIngredients || activeR.rawIngredients || r.ingredients || [];
-      const ingredients = Array.isArray(rawIngs) ? rawIngs : Object.values(rawIngs);
-      const sections = Array.isArray(activeR.ingredientSections) && activeR.ingredientSections.length > 0 ? activeR.ingredientSections : (r.ingredientSections || []);
+      const ingredients = previewState.displayIngredients || (Array.isArray(rawIngs) ? rawIngs : Object.values(rawIngs));
+      const sections = previewState.displaySections || (Array.isArray(activeR.ingredientSections) && activeR.ingredientSections.length > 0 ? activeR.ingredientSections : (r.ingredientSections || []));
       const state = (typeof window !== 'undefined' ? getState() : {}) || {};
       ingListEl.innerHTML = renderRecipeIngredientsListHTML(ingredients, state, scaleMultiplier, sections, previewState.solveContext || null);
     } else {
@@ -336,8 +337,8 @@ export function updateSinglePersonServes(val, person = 'elliott') {
       const state = (typeof window !== 'undefined' ? getState() : {}) || {};
       const scaleMultiplier = computeRecipeScaleMultiplier(activeR, person, previewState.targetServes, previewState.singleServes);
       const rawIngs = activeR.ingredients || activeR.parsedIngredients || activeR.rawIngredients || r.ingredients || [];
-      const ingredients = Array.isArray(rawIngs) ? rawIngs : Object.values(rawIngs);
-      const sections = Array.isArray(activeR.ingredientSections) && activeR.ingredientSections.length > 0 ? activeR.ingredientSections : (r.ingredientSections || []);
+      const ingredients = previewState.displayIngredients || (Array.isArray(rawIngs) ? rawIngs : Object.values(rawIngs));
+      const sections = previewState.displaySections || (Array.isArray(activeR.ingredientSections) && activeR.ingredientSections.length > 0 ? activeR.ingredientSections : (r.ingredientSections || []));
       ingListEl.innerHTML = renderRecipeIngredientsListHTML(ingredients, state, scaleMultiplier, sections, previewState.solveContext || null);
     } else {
       renderRecipePreview();
@@ -463,13 +464,58 @@ export function renderRecipePreview() {
       })
     : null;
   const isPlannedMealContext = Boolean(previewState.instanceId || previewState.dayKey);
-  const builtLineKeys = buildRecipeLineKeys(flatForSolve);
+  const lineKeys = buildRecipeLineKeys(flatForSolve);
   const solveContext = solvedResult
-    ? { solvedResult, lineKeys: builtLineKeys, manualOverrides: planOverrides, allowFridgeSwap: isPlannedMealContext }
-    : (isPlannedMealContext ? { lineKeys: builtLineKeys, manualOverrides: planOverrides, allowFridgeSwap: true } : null);
+    ? { solvedResult, lineKeys, manualOverrides: planOverrides, allowFridgeSwap: isPlannedMealContext }
+    : (isPlannedMealContext ? { lineKeys, manualOverrides: planOverrides, allowFridgeSwap: true } : null);
   previewState.solveContext = solveContext;
 
-  const ingredientsHtml = renderRecipeIngredientsListHTML(ingredients, state, scaleMultiplier, sections, solveContext);
+  // For temporary planned meal views, reflect weight/volume conversion on swapped count-based lines
+  const applyPlannedSwapDisplayQty = (ing, idx) => {
+    if (!ing || typeof ing !== 'object' || !planOverrides) return ing;
+    const lk = lineKeys[idx];
+    const subId = ing.subtypeId || ing.subTypeId || null;
+    const ingId = ing.ingredientId || ing.groupId || null;
+    const lookupKeys = subId ? [lk, subId].filter(Boolean).map(String) : [lk, ingId, ing.name].filter(Boolean).map(String);
+    let matchedOv = null;
+    for (const k of lookupKeys) {
+      if (planOverrides[k] && typeof planOverrides[k] === 'object' && planOverrides[k].convertToWeightVolume) {
+        matchedOv = planOverrides[k];
+        break;
+      }
+    }
+    if (!matchedOv) return ing;
+    const targetProd = solvedResult?.selections?.get(lk) || null;
+    const converted = resolveSwapWeightOrVolume({
+      qty: ing.qty ?? ing.quantity ?? ing.amount ?? 1,
+      unit: ing.unit || 'qty',
+      ingredientName: ing.name || ing.raw || '',
+      sourceItemWeightG: matchedOv.sourceItemWeightG || 0,
+      targetProduct: targetProd
+    });
+    if (!converted.converted || !(converted.qty > 0)) return ing;
+    return { ...ing, qty: converted.qty, amount: converted.qty, unit: converted.unit };
+  };
+
+  let displayIngredients = ingredients;
+  let displaySections = sections;
+  if (planOverrides) {
+    if (sections.length > 0) {
+      let flatIdx = 0;
+      displaySections = sections.map(sec => ({
+        ...sec,
+        ingredients: (sec?.ingredients || []).map(ing => applyPlannedSwapDisplayQty(ing, flatIdx++))
+      }));
+      displayIngredients = displaySections.flatMap(s => s.ingredients || []);
+    } else {
+      displayIngredients = ingredients.map((ing, idx) => applyPlannedSwapDisplayQty(ing, idx));
+    }
+  }
+
+  previewState.displayIngredients = displayIngredients;
+  previewState.displaySections = displaySections;
+
+  const ingredientsHtml = renderRecipeIngredientsListHTML(displayIngredients, state, scaleMultiplier, displaySections, solveContext);
 
   // Build Meal Prep Batch Banner when tonight is part of a multi-day batch run
   const activePrepGroup = isPlannedMealContext
@@ -822,9 +868,20 @@ export async function copyMethodFromOriginalRecipe(recipeId) {
   }
 }
 
+export function refreshRecipePreview(updatedRecipe = null) {
+  if (updatedRecipe && previewState.recipe && String(previewState.recipe.id) === String(updatedRecipe.id)) {
+    previewState.recipe = updatedRecipe;
+  }
+  if (!previewState.recipe) return;
+  const modalWrap = document.getElementById('view-modal-wrap');
+  if (modalWrap) modalWrap.classList.add('open');
+  renderRecipePreview();
+}
+
 if (typeof window !== 'undefined') {
   Object.assign(window, {
     closeRecipePreview,
+    refreshRecipePreview,
     switchViewTab,
     switchPreviewServingMode,
     updateRecipePreviewScale,

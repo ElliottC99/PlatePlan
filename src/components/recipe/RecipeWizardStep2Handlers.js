@@ -584,7 +584,7 @@ export function bindStep2Events(modalWrap, { renderWizardModal, showWizardNotice
             const subStem = stemIngredientName(sub.name || '');
             return (subStem && subStem === rootStem) || (subStem && subStem === phraseStem);
           });
-          if (hasSimilarNamedNode) {
+          if (hasSimilarNamedNode && wizardState.activeVariant !== 'enhanced') {
             learnIngredientAlias(item.ingredientId, phrase, item.subtypeId || null);
           }
         }
@@ -647,10 +647,16 @@ export function bindStep2Events(modalWrap, { renderWizardModal, showWizardNotice
       // Live recalculation before entering Step 3 review
       recalculateWizardMacros(wizardState.activeRecipe);
 
-      promptRecipeWizardAliases(allIngs, () => {
+      // Suppress alias learning prompt on Enhanced variants so intentional swaps (e.g. crème fraîche -> cream cheese) never poison parsing
+      if (wizardState.activeVariant === 'enhanced') {
         wizardState.currentStep = 3;
         renderWizardModal();
-      });
+      } else {
+        promptRecipeWizardAliases(allIngs, () => {
+          wizardState.currentStep = 3;
+          renderWizardModal();
+        });
+      }
     };
   }
 

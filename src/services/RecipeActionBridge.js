@@ -81,6 +81,15 @@ export function routeRecipeAction(actionName, target, event, parseArgsString) {
     return true;
   }
 
+  // Flag recipe as Needs Fixing / Clear Flag
+  if (normalizedAction === 'toggle-needs-fixing') {
+    const recipeId = ds.recipeId || ds.id || parseArgsString(actionName)[0];
+    if (recipeId && typeof window.toggleRecipeNeedsFixing === 'function') {
+      window.toggleRecipeNeedsFixing(recipeId);
+    }
+    return true;
+  }
+
   // Fit score pill -> open Recipe Detail preview modal
   if (normalizedAction === 'open-fit-details') {
     const args = parseArgsString(actionName);

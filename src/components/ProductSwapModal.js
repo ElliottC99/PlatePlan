@@ -5,6 +5,7 @@ import { saveCurrentPlan } from '../services/HouseholdRepository.js';
 import { calculateMealFitScore } from '../utils/fitScoreCalculator.js';
 import { calculateItemNutrition } from '../services/NutritionService.js';
 import { matchesSearchQuery } from '../utils/searchUtils.js';
+import { resolveProductItemWeight } from '../services/UnitConversionService.js';
 
 /**
  * src/components/ProductSwapModal.js (v3.31.41)
@@ -133,7 +134,7 @@ export function evaluateSwapFitScoreForTarget(targetItem, candidateProduct, stat
   let baseSum = 0;
   let newSum = 0;
 
-  for (const { recipe, mealType, variant, activeProfile, lineKey } of usages) {
+  for (const { recipe, mealType, variant, activeProfile, lineKey, usage } of usages) {
     // Keep sub-type swaps isolated from sibling sub-types under the same root item
     const overrideKeys = targetSubId
       ? Array.from(new Set([lineKey, targetSubId, currentProductId].filter(Boolean).map(String)))
@@ -144,10 +145,39 @@ export function evaluateSwapFitScoreForTarget(targetItem, candidateProduct, stat
           targetItem?.name
         ].filter(Boolean).map(String)));
 
-    const buildOverrideMap = (prodId) => {
+    const activePlanForSwap = state.isDraftPlan ? state.draftPlan : (state.currentPlan || state.plan || {});
+    const existingSubs = activePlanForSwap?.substitutions || {};
+    const usageEventIds = Array.from(new Set([scopedEventId, usage?.slotEventId, usage?.cookingEventId].filter(Boolean).map(String)));
+    let existingSwapMeta = null;
+    for (const k of overrideKeys) {
+      let candidateSub = null;
+      for (const eid of usageEventIds) {
+        const scoped = existingSubs[`${eid}:${k}`];
+        if (scoped && typeof scoped === 'object' && scoped.convertToWeightVolume) {
+          candidateSub = scoped;
+          break;
+        }
+      }
+      if (!candidateSub && existingSubs[k] && typeof existingSubs[k] === 'object' && existingSubs[k].convertToWeightVolume) {
+        candidateSub = existingSubs[k];
+      }
+      if (candidateSub) {
+        existingSwapMeta = candidateSub;
+        break;
+      }
+    }
+    const isAlreadySwapped = Boolean(existingSwapMeta);
+    const sourceItemWeightG = (existingSwapMeta && Number(existingSwapMeta.sourceItemWeightG) > 0)
+      ? Number(existingSwapMeta.sourceItemWeightG)
+      : (resolveProductItemWeight(targetItem?.bankIng) || 0);
+
+    const buildOverrideMap = (prodId, applyWeightConv = false) => {
       if (!prodId) return null;
       const map = {};
-      overrideKeys.forEach(k => { map[k] = prodId; });
+      const val = applyWeightConv
+        ? { productId: prodId, convertToWeightVolume: true, ...(sourceItemWeightG > 0 ? { sourceItemWeightG } : {}) }
+        : prodId;
+      overrideKeys.forEach(k => { map[k] = val; });
       return map;
     };
 
@@ -157,7 +187,7 @@ export function evaluateSwapFitScoreForTarget(targetItem, candidateProduct, stat
       preferences: prefs,
       products: stateProducts,
       ingredients: stateIngredients,
-      ...(currentProductId ? { productOverrides: buildOverrideMap(currentProductId) } : {})
+      ...(currentProductId ? { productOverrides: buildOverrideMap(currentProductId, isAlreadySwapped) } : {})
     });
     const newRes = calculateMealFitScore(recipe, mealType, {
       activeProfile,
@@ -165,7 +195,7 @@ export function evaluateSwapFitScoreForTarget(targetItem, candidateProduct, stat
       preferences: prefs,
       products: stateProducts,
       ingredients: stateIngredients,
-      productOverrides: buildOverrideMap(candidateProduct.id)
+      productOverrides: buildOverrideMap(candidateProduct.id, true)
     });
 
     const bScore = typeof baseRes === 'number' ? baseRes : (baseRes?.score ?? 0);
@@ -217,9 +247,29 @@ export async function executeSwapInState(targetItem, newProduct, ctx = {}) {
     ...(updatedPlan.shoppingAtHome || {})
   };
   updatedPlan.substitutions = updatedPlan.substitutions || {};
-  const subPayload = { productId: newProduct.id, productName: newProduct.name, brand: newProduct.brand || '', price: newProduct.price || 0, timestamp: Date.now() };
-
   const eventId = ctx?.cookingEventId || ctx?.instanceId || ctx?.prepEventId || null;
+  // Preserve original sourceItemWeightG if re-swapping an already-swapped ingredient
+  let preservedWeightG = 0;
+  for (const ck of candidateKeys) {
+    const scopedSub = eventId ? updatedPlan.substitutions[`${eventId}:${ck}`] : null;
+    const globalSub = updatedPlan.substitutions[ck];
+    const existing = (scopedSub && typeof scopedSub === 'object') ? scopedSub : ((globalSub && typeof globalSub === 'object') ? globalSub : null);
+    if (existing && Number(existing.sourceItemWeightG) > 0) {
+      preservedWeightG = Number(existing.sourceItemWeightG);
+      break;
+    }
+  }
+  const sourceItemWeightG = preservedWeightG > 0 ? preservedWeightG : (resolveProductItemWeight(bank) || 0);
+  const subPayload = {
+    productId: newProduct.id,
+    productName: newProduct.name,
+    brand: newProduct.brand || '',
+    price: newProduct.price || 0,
+    timestamp: Date.now(),
+    convertToWeightVolume: true,
+    ...(sourceItemWeightG > 0 ? { sourceItemWeightG } : {})
+  };
+
   if (eventId) {
     const matchedBreakdowns = breakdowns.filter(b =>
       String(b.cookingEventId) === String(eventId) ||
