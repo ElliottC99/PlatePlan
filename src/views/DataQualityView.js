@@ -30,7 +30,8 @@ export function updateDataQualityBadge() {
   if (typeof document === 'undefined') return;
   const state = getState();
   const summary = scanDataQualitySummary(state);
-  const total = summary.totalCount || 0;
+  const flaggedCount = (state.recipes || []).filter(r => r && r.needsFixing).length;
+  const total = (summary.totalCount || 0) + flaggedCount;
 
   document.querySelectorAll('[data-view="data"]').forEach(el => {
     let badge = el.querySelector('.dq-nav-badge');
