@@ -53,3 +53,38 @@ export function normalizeMethodSteps(...sources) {
   }
   return [];
 }
+
+/**
+ * Combines overly fragmented recipe method steps (> triggerThreshold) into balanced
+ * paragraph-sized steps (targetMax, default 7 — inside 6–8) without losing any text.
+ * Leaves recipes with <= triggerThreshold steps completely untouched.
+ *
+ * @param {string[]|string} rawSteps
+ * @param {{ triggerThreshold?: number, targetMax?: number }} [options]
+ * @returns {string[]}
+ */
+export function combineVerboseMethodSteps(rawSteps, { triggerThreshold = 10, targetMax = 7 } = {}) {
+  const list = (Array.isArray(rawSteps) ? rawSteps : String(rawSteps || '').split('\n'))
+    .map(s => (typeof s === 'string' ? s : (s?.instruction || s?.text || s?.step || '')).replace(/^\d+[\.\)]\s*/, '').trim())
+    .filter(Boolean);
+
+  if (list.length <= triggerThreshold) return list;
+
+  const targetCount = Math.max(1, Math.min(triggerThreshold, Number(targetMax) || 7));
+  const merged = [...list];
+
+  while (merged.length > targetCount) {
+    let bestIdx = 0;
+    let bestLen = Infinity;
+    for (let i = 0; i < merged.length - 1; i++) {
+      const combinedLen = merged[i].length + merged[i + 1].length;
+      if (combinedLen < bestLen) {
+        bestLen = combinedLen;
+        bestIdx = i;
+      }
+    }
+    merged.splice(bestIdx, 2, `${merged[bestIdx]} ${merged[bestIdx + 1]}`);
+  }
+
+  return merged;
+}

@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ideation: Meal Planning, Enhancement &amp; Multi-Format Recipe Parsing</title>
+  <style>
+    :root {
+      --bg: #faf9f7;
+      --surface: #ffffff;
+      --surface-tint: #f3f1ed;
+      --border: #e5e0d8;
+      --text: #1c1917;
+      --text-muted: #57534e;
+      --accent: #0f766e;
+      --accent-bg: #e6f4f1;
+      --accent-text: #115e59;
+      --warm-bg: #fef3c7;
+      --warm-text: #92400e;
+      --cool-bg: #e0f2fe;
+      --cool-text: #075985;
+      --plum-bg: #f3e8ff;
+      --plum-text: #6b21a8;
+      --rose-bg: #ffe4e6;
+      --rose-text: #9f1239;
+      --code-bg: #f1efe9;
+      --radius: 12px;
+      --max-w: 820px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 32px 20px 64px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+    }
+
+    main {
+      max-width: var(--max-w);
+      margin: 0 auto;
+    }
+
+    header.doc-header {
+      margin-bottom: 20px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .doc-date {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      margin: 0 0 8px;
+    }
+
+    h1 {
+      font-size: 30px;
+      line-height: 1.22;
+      letter-spacing: -0.02em;
+      margin: 0 0 12px;
+      color: var(--text);
+    }
+
+    .doc-focus {
+      margin: 0;
+      font-size: 16px;
+      color: var(--text-muted);
+    }
+
+    details.doc-meta {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      margin: 0 0 28px;
+      font-size: 14px;
+    }
+
+    details.doc-meta summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    details.doc-meta dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 6px 16px;
+      margin: 12px 0 4px;
+    }
+
+    details.doc-meta dt {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    details.doc-meta dd {
+      margin: 0;
+      color: var(--text);
+    }
+
+    section {
+      margin-bottom: 40px;
+    }
+
+    h2 {
+      font-size: 22px;
+      line-height: 1.3;
+      margin: 0 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    h3 {
+      font-size: 19px;
+      line-height: 1.35;
+      margin: 0 0 10px;
+      color: var(--text);
+    }
+
+    p { margin: 0 0 12px; }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      padding: 2px 5px;
+      border-radius: 5px;
+    }
+
+    .grounding-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    .grounding-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+
+    .grounding-card h3 {
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin: 0 0 8px;
+    }
+
+    .grounding-card ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .grounding-card li {
+      margin-bottom: 6px;
+    }
+
+    ol.axes-list {
+      margin: 0;
+      padding-left: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px 16px 38px;
+    }
+
+    ol.axes-list li {
+      margin-bottom: 8px;
+    }
+
+    ol.axes-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    nav.idea-jumplist {
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 22px;
+    }
+
+    nav.idea-jumplist p {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin: 0 0 8px;
+    }
+
+    nav.idea-jumplist ol {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 14.5px;
+    }
+
+    nav.idea-jumplist li {
+      margin-bottom: 4px;
+    }
+
+    nav.idea-jumplist a {
+      color: var(--accent-text);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    nav.idea-jumplist a:hover {
+      text-decoration: underline;
+    }
+
+    article.idea-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 20px;
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 14px;
+    }
+
+    .chip {
+      display: inline-block;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .chip-axis { background: var(--accent-bg); color: var(--accent-text); }
+    .chip-conf { background: var(--cool-bg); color: var(--cool-text); }
+    .chip-cx-low { background: var(--accent-bg); color: var(--accent-text); }
+    .chip-cx-med { background: var(--warm-bg); color: var(--warm-text); }
+    .chip-cx-high { background: var(--plum-bg); color: var(--plum-text); }
+
+    dl.idea-fields {
+      margin: 0;
+    }
+
+    dl.idea-fields dt {
+      font-size: 12.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-top: 14px;
+      margin-bottom: 4px;
+    }
+
+    dl.idea-fields dt:first-child {
+      margin-top: 0;
+    }
+
+    dl.idea-fields dd {
+      margin: 0;
+      color: var(--text);
+    }
+
+    figure.diagram-wrap {
+      margin: 18px 0 4px;
+      padding: 14px;
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+
+    figure.diagram-wrap svg {
+      display: block;
+      margin: 0 auto;
+      max-width: 100%;
+      height: auto;
+    }
+
+    figure.diagram-wrap figcaption {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14.5px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-tint);
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    footer.composition-signal {
+      margin-top: 44px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 600px) {
+      body { padding: 20px 14px 48px; font-size: 15px; }
+      h1 { font-size: 24px; }
+      article.idea-card { padding: 18px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="doc-header">
+      <p class="doc-date"><time datetime="2026-12-11">2026-12-11</time></p>
+      <h1>Ideation: Meal Planning, Enhancement &amp; Multi-Format Recipe Parsing</h1>
+      <p class="doc-focus"><strong>Focus:</strong> Improving PlatePlan's consistency, user experience, calculations, and processes as a meal planner and meal enhancement app — especially making recipe paste-and-parse handle books, websites, TikToks, and other real-world formats.</p>
+    </header>
+
+    <details class="doc-meta">
+      <summary>Document metadata</summary>
+      <dl>
+        <dt>date</dt>
+        <dd>2026-12-11</dd>
+        <dt>topic</dt>
+        <dd>meal-planner-enhancement-and-multi-format-parsing</dd>
+        <dt>focus</dt>
+        <dd>Meal planner &amp; meal enhancement core loop consistency, UX, calculations, processes, and smarter multi-format recipe ingestion/parsing (books, websites, TikToks, etc.)</dd>
+        <dt>mode</dt>
+        <dd>repo-grounded</dd>
+      </dl>
+    </details>
+
+    <section id="grounding-context">
+      <h2>Codebase Context</h2>
+      <div class="grounding-grid">
+        <div class="grounding-card">
+          <h3>Current Architecture &amp; Constraints</h3>
+          <ul>
+            <li><strong>Pure static ES modules PWA:</strong> Hosted on GitHub Pages (<code>index.html</code> + <code>src/</code>, no bundler, no Service Worker, no backend server in production) backed by single-household Firestore (<code>households/elliott-chloe</code>).</li>
+            <li><strong>Dynamic solving core:</strong> <code>fitScoreCalculator.js</code> &rarr; <code>macroScoringUtils.js</code> &rarr; <code>RecipeProductSolver.js</code> (BnB/DP with +3pt churn gate and asymmetric calorie-deficit tapering) resolves abstract recipe taxonomy bindings (<code>categoryId</code>/<code>ingredientId</code>/<code>subtypeId</code>, never pinned <code>productId</code>) to live Pantry products.</li>
+            <li><strong>Standing UI &amp; data standards:</strong> Searchable autocomplete inputs instead of native <code>&lt;select&gt;</code> dropdowns; custom <code>DialogHelpers.js</code> modals; unscaled canonical author quantities + <code>servings</code> yield in Vault; zero synthetic macro fallbacks.</li>
+          </ul>
+        </div>
+        <div class="grounding-card">
+          <h3>Verified Pain Points &amp; Gaps</h3>
+          <ul>
+            <li><strong>Recipe paste-and-parse:</strong> <code>RecipeWizardStep1Handlers.js:169-170</code> sends every paste straight to plain-text heuristics, bypassing <code>RecipeImporter.js:90-155</code> (JSON-LD). <code>RecipeParserService.js:93,118,166</code> gates splits on headers, relies on an 11-entry <code>unspacedTokens</code> list, and only unpacks narrow Unicode bullet captions. Meanwhile, <code>src/config/firebase-config.js:12</code> already reserves <code>aiModel: 'gemini-2.5-flash'</code> (<code>aiEnabled: false</code>).</li>
+            <li><strong>Meal enhancement:</strong> <code>RecipeEnhancementModalUI.js:575</code> binds <code>.enh-route-tab</code> click listeners to buttons that are never rendered (locking users to route 0) and uses two native <code>&lt;select&gt;</code> controls (<code>:319,498</code>). <code>RecipeEnhancementService.js:299-354,690-697</code> never calls <code>runSwaps()</code>, runs parallel <code>calculateBatchMacros</code> instead of <code>RecipeProductSolver</code>, and injects hardcoded fallbacks (<code>+140 kcal / +24g</code> tofu, <code>620 kcal / 42g</code>, and <code>Math.max(100, ...)</code> floors).</li>
+            <li><strong>Meal planning &amp; kitchen loop:</strong> <code>generateMealPlan</code> (<code>MealPlanGeneratorService.js:429-470</code>) fills breakfast/lunch/dinner via independent round-robin with no whole-day macro balancing or protein rotation (unlike <code>generateWeeklyPlan:542</code>) and hardcodes <code>mealPrepGroups</code> to <code>servings: assignedDays.length * 2</code> (<code>:460</code>).</li>
+          </ul>
+        </div>
+        <div class="grounding-card">
+          <h3>External Prior Art</h3>
+          <ul>
+            <li><strong>Multi-format recipe ingestion:</strong> Modern apps (ReciMe, Pestle, Mela, Paprika) pair deterministic Schema.org JSON-LD/Microdata extraction with structured-output multimodal LLMs (<code>response_schema</code> via Gemini Flash) for cookbook photos and TikTok captions, plus browser clippers to extract DOM data in-tab without CORS proxies.</li>
+            <li><strong>Macro planning &amp; execution:</strong> Eat This Much vs. MacroFactor highlights that whole-day macro balancing, realistic bulk-cooking yield tracking, and transparent calculation math matter more to real adherence than rigid per-meal scores.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="topic-axes">
+      <h2>Topic Axes</h2>
+      <ol class="axes-list">
+        <li><strong>Multi-format recipe capture &amp; parsing</strong> — turning messy real-world inputs (websites, cookbook photos, TikTok/Instagram captions, pasted text) into canonical recipes inside a static no-backend PWA.</li>
+        <li><strong>Meal enhancement intelligence &amp; authoring</strong> — making the recipe enhancement loop solver-backed, pantry-grounded, and culinarily realistic.</li>
+        <li><strong>Whole-week meal planning &amp; daily balance</strong> — moving from greedy single-slot round-robin to whole-day macro balancing and protein variety.</li>
+        <li><strong>Calculation transparency &amp; cross-screen trust</strong> — eliminating silent heuristic drift and making product picks, conversions, and Fit Scores inspectable and repairable.</li>
+        <li><strong>Kitchen &amp; mobile workflow friction</strong> — connecting batch yields and planned meals directly to standing at the stove on phones.</li>
+      </ol>
+    </section>
+
+    <section id="ranked-ideas">
+      <h2>Ranked Ideas</h2>
+
+      <nav class="idea-jumplist" aria-label="Jump to ranked idea">
+        <p>Jump to idea</p>
+        <ol>
+          <li><a href="#idea-1">Free-Tier Multi-Format Recipe Capture Waterfall (HTML/JSON-LD + Clipper + Free Gemini Rescue + Line-Tagger)</a></li>
+          <li><a href="#idea-2">Honest Enhancement Studio (A/B/C Modes, Learned Swap Preferences, Solver-Native Engine &amp; No Enhanced Alias Poisoning)</a></li>
+          <li><a href="#idea-3">Guardrailed Whole-Day Macro Planner &amp; Protein Rotation (With Full Per-Slot Control)</a></li>
+          <li><a href="#idea-4">Tap-to-Inspect "Math Provenance" Receipt &amp; Inline 1-Tap Coverage Repair</a></li>
+          <li><a href="#idea-5">Parametric "Pin &amp; Float" Culinary Goal-Seek with Strict Culinary Guardrails</a></li>
+          <li><a href="#idea-6">Context-Aware Cook Mode (2-Portion Single Cook vs. Meal-Prep Batch Banner &amp; Fridge Swaps)</a></li>
+        </ol>
+      </nav>
+
+      <!-- Idea 1 -->
+      <article class="idea-card" id="idea-1">
+        <h3>1. Free-Tier Multi-Format Recipe Capture Waterfall (HTML/JSON-LD + Clipper + Free Gemini Rescue + Line-Tagger)</h3>
+        <div class="chip-row">
+          <span class="chip chip-axis">Multi-format recipe capture &amp; parsing</span>
+          <span class="chip chip-conf">Confidence: 92%</span>
+          <span class="chip chip-cx-med">Complexity: Medium</span>
+        </div>
+        <dl class="idea-fields">
+          <dt>Description</dt>
+          <dd>Replace plain-text-only pasting with a strictly free-tier, 3-tier client-side capture waterfall inside GitHub Pages' zero-backend PWA (folding in the offline safety net): (1) intercept <code>clipboardData.getData('text/html')</code> and <code>image/*</code> on paste, upgrading <code>RecipeImporter.extractRecipeFromHtml</code> to read JSON-LD, Microdata, and common recipe-card DOM blocks, paired with a 1-tap browser bookmarklet / iOS Shortcut that extracts pages in-tab (bypassing CORS); (2) improve offline local parsing using the household's live Pantry vocabulary (<code>ingredientsBank</code>) and a fast 2-tap <strong>Line-Tagger Staging Strip</strong> (<code>Title</code> / <code>Ingredient</code> / <code>Method</code> / <code>Ignore</code>) when a paste looks messy; and (3) escalate low-confidence pastes, TikTok captions, or cookbook photos on-demand to Google AI Studio's free-tier Gemini Flash <code>response_schema</code> API (configurable model name + request pacing to stay safely inside ~10–15 RPM / ~250–1,500 RPD free limits).</dd>
+          <dt>Basis</dt>
+          <dd><strong>direct:</strong> <code>src/components/recipe/RecipeWizardStep1Handlers.js:168-170</code> routes every Step 1B paste exclusively to plain-text splitting, bypassing <code>src/services/RecipeImporter.js:90-155</code> (JSON-LD only, no Microdata/DOM fallback); <code>src/services/RecipeParserService.js:93,118,166</code> gates splits on headers, hardcodes an 11-entry <code>unspacedTokens</code> list, and only unpacks narrow Unicode bullet captions; <code>src/config/firebase-config.js:12</code> already reserves <code>aiModel: 'gemini-2.5-flash'</code> (<code>aiEnabled: false</code>). <strong>external:</strong> ReciMe, Pestle, and Mela combine deterministic Schema.org extraction with structured-output multimodal LLMs (<code>response_schema</code>) and web clippers for websites, books, and short-form video captions.</dd>
+          <dt>Rationale</dt>
+          <dd>Combining zero-cost HTML/JSON-LD extraction, a 2-tap offline line-tagger, and rate-paced free-tier Gemini Flash multimodal rescue covers websites, cookbook photos, and TikTok captions with zero server hosting cost and zero paid API spend.</dd>
+          <dt>Downsides</dt>
+          <dd>Free-tier Gemini requires pasting a personal Google AI Studio key into Settings, rotates model versions periodically (requiring a configurable model selector), and allows Google to use free-tier prompts for product improvement (fine for public recipes, not private notes). Bulk pastes must be paced to respect RPM limits.</dd>
+        </dl>
+        <figure class="diagram-wrap">
+          <svg viewBox="0 0 740 160" width="740" height="160" role="img" aria-label="Three-tier multi-format recipe capture waterfall">
+            <rect x="10" y="18" width="145" height="36" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+            <text x="82" y="41" text-anchor="middle" font-size="12" font-weight="600" fill="#1c1917">Web / Clipper HTML</text>
+            <rect x="10" y="64" width="145" height="36" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+            <text x="82" y="87" text-anchor="middle" font-size="12" font-weight="600" fill="#1c1917">TikTok / Plain Text</text>
+            <rect x="10" y="110" width="145" height="36" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+            <text x="82" y="133" text-anchor="middle" font-size="12" font-weight="600" fill="#1c1917">Book Photo / Image</text>
+
+            <line x1="155" y1="36" x2="205" y2="36" stroke="#57534e" stroke-width="1.5"/>
+            <line x1="155" y1="82" x2="205" y2="82" stroke="#57534e" stroke-width="1.5"/>
+            <line x1="155" y1="128" x2="205" y2="128" stroke="#57534e" stroke-width="1.5"/>
+
+            <rect x="205" y="16" width="165" height="40" rx="8" fill="#e6f4f1" stroke="#0f766e" stroke-width="1.5"/>
+            <text x="287" y="34" text-anchor="middle" font-size="11.5" font-weight="700" fill="#115e59">Tier 1: JSON-LD / DOM</text>
+            <text x="287" y="49" text-anchor="middle" font-size="10.5" fill="#115e59">Zero cost, instant</text>
+
+            <rect x="205" y="62" width="165" height="40" rx="8" fill="#e0f2fe" stroke="#075985" stroke-width="1.5"/>
+            <text x="287" y="80" text-anchor="middle" font-size="11.5" font-weight="700" fill="#075985">Tier 2: Local Parser</text>
+            <text x="287" y="95" text-anchor="middle" font-size="10.5" fill="#075985">Confidence check</text>
+
+            <rect x="205" y="108" width="165" height="40" rx="8" fill="#fef3c7" stroke="#92400e" stroke-width="1.5"/>
+            <text x="287" y="126" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">Tier 3: BYOK Gemini</text>
+            <text x="287" y="141" text-anchor="middle" font-size="10.5" fill="#92400e">Vision + JSON schema</text>
+
+            <line x1="370" y1="36" x2="430" y2="80" stroke="#57534e" stroke-width="1.5"/>
+            <line x1="370" y1="82" x2="430" y2="82" stroke="#57534e" stroke-width="1.5"/>
+            <line x1="370" y1="128" x2="430" y2="84" stroke="#57534e" stroke-width="1.5"/>
+
+            <rect x="430" y="56" width="135" height="52" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.5"/>
+            <text x="497" y="79" text-anchor="middle" font-size="12" font-weight="700" fill="#1c1917">Canonical IR</text>
+            <text x="497" y="96" text-anchor="middle" font-size="10.5" fill="#57534e">Confidence tagged</text>
+
+            <line x1="565" y1="82" x2="600" y2="82" stroke="#57534e" stroke-width="1.5"/>
+
+            <rect x="600" y="56" width="130" height="52" rx="8" fill="#e6f4f1" stroke="#0f766e" stroke-width="1.5"/>
+            <text x="665" y="79" text-anchor="middle" font-size="12" font-weight="700" fill="#115e59">Wizard Step 2</text>
+            <text x="665" y="96" text-anchor="middle" font-size="10.5" fill="#115e59">Taxonomy review</text>
+          </svg>
+          <figcaption>All three real-world input formats converge onto one canonical recipe schema before taxonomy review.</figcaption>
+        </figure>
+      </article>
+
+      <!-- Idea 2 -->
+      <article class="idea-card" id="idea-2">
+        <h3>2. Honest Enhancement Studio (A/B/C Modes, Learned Swap Preferences, Solver-Native Engine &amp; No Enhanced Alias Poisoning)</h3>
+        <div class="chip-row">
+          <span class="chip chip-axis">Meal enhancement intelligence &amp; authoring</span>
+          <span class="chip chip-conf">Confidence: 95%</span>
+          <span class="chip chip-cx-med">Complexity: Medium</span>
+        </div>
+        <dl class="idea-fields">
+          <dt>Description</dt>
+          <dd>Rebuild Meal Enhancement around three clear user approaches targeting an 85+ Fit Score: <strong>(A) Custom enhancement with preference learning</strong>—you swap or adjust ingredients yourself (e.g., <em>cr&egrave;me fra&icirc;che &rarr; light cream cheese</em>) and the app remembers that swap as a household <em>enhancement preference</em> for future recipes; <strong>(B) Smart bespoke Pantry suggestions</strong>—retire the 6 hardcoded swap rules, dead <code>runSwaps()</code> branch, synthetic <code>+140 kcal / +24g</code> tofu booster, and <code>620 kcal / 42g</code> fallback, and instead query real household Pantry siblings live through <code>RecipeProductSolver</code> + <code>calculateMealFitScore</code> (rendering the missing <code>.enh-route-tab</code> switcher and replacing both native <code>&lt;select&gt;</code> dropdowns with searchable autocomplete); and <strong>(C) Hybrid</strong>—start from smart suggestions and layer custom tweaks on top with live <code>UnitConversionService</code> weight/volume conversion and per-row <code>&Delta;kcal / &Delta;P</code>. Also <strong>suppress parser alias prompts</strong> (<code>RecipeWizardAliasesPrompt.js</code>) whenever saving an enhanced variant so intentional ingredient swaps never poison future recipe parsing.</dd>
+          <dt>Basis</dt>
+          <dd><strong>direct:</strong> <code>src/components/recipe/RecipeEnhancementModalUI.js:575</code> binds click listeners to <code>.enh-route-tab</code> elements that are never rendered, and <code>:319,498</code> render native <code>&lt;select&gt;</code> elements; <code>src/services/RecipeEnhancementService.js:299-354,690-697</code> never calls <code>runSwaps()</code>, injects hardcoded <code>+140 kcal / +24g</code> tofu and <code>620 kcal / 42g</code> fallbacks; <code>src/components/recipe/RecipeWizardAliasesPrompt.js:25-61</code> runs alias learning even on intentional enhanced swaps (e.g., offering to save <code>"cr&egrave;me fra&icirc;che"</code> as an alias for Cream Cheese).</dd>
+          <dt>Rationale</dt>
+          <dd>Unifies Enhancement onto the live Pantry and solver, supports all three ways users actually enhance meals (custom, guided, hybrid), learns personal swap habits cleanly, and stops enhanced swaps from corrupting the parser's alias dictionary.</dd>
+          <dt>Downsides</dt>
+          <dd>Evaluating multiple Pantry siblings through <code>RecipeProductSolver</code> per route requires memoization so live modal toggles stay fast on mobile phones.</dd>
+        </dl>
+      </article>
+
+      <!-- Idea 3 -->
+      <article class="idea-card" id="idea-3">
+        <h3>3. Guardrailed Whole-Day Macro Planner &amp; Protein Rotation (With Full Per-Slot Control)</h3>
+        <div class="chip-row">
+          <span class="chip chip-axis">Whole-week meal planning &amp; daily balance</span>
+          <span class="chip chip-conf">Confidence: 88%</span>
+          <span class="chip chip-cx-med">Complexity: Medium</span>
+        </div>
+        <dl class="idea-fields">
+          <dt>Description</dt>
+          <dd>Upgrade <code>generateMealPlan</code> from independent per-meal-type round-robin assignment to a <strong>guardrailed whole-day <code>(Breakfast + Lunch + Dinner)</code> optimizer</strong> while keeping full manual control over every individual slot. A strict <strong>per-meal brake</strong> ensures every meal still respects its individual meal-time Fit Score floor and calorie/protein band (so you never get a tiny 200 kcal lunch paired with a 1,100 kcal dinner), while the day-level envelope gently pairs slightly lighter lunches with slightly heartier dinners to nail the daily total. Add consecutive-day primary-protein rotation (already written in <code>generateWeeklyPlan</code> via <code>detectPrimaryProteinKeyword</code>), keep every slot individually selectable/lockable/swappable, and rank swap candidates by how well they fit both the slot's own target and the day's remaining budget.</dd>
+          <dt>Basis</dt>
+          <dd><strong>direct:</strong> <code>src/services/MealPlanGeneratorService.js:429-430,468-470</code> fills breakfast, lunch, and dinner independently via <code>const recipe = pool[poolIdx % pool.length]; poolIdx++;</code> with zero cross-slot macro pairing or protein rotation (<code>detectPrimaryProteinKeyword</code> at <code>:18</code> is only used by parallel <code>generateWeeklyPlan:542</code>). <strong>external:</strong> Eat This Much vs. MacroFactor shows that daily-coupled macro envelopes plus protein variety keep households from abandoning generated weeks.</dd>
+          <dt>Rationale</dt>
+          <dd>Combining a per-meal brake with gentle whole-day balancing preserves the realistic meal sizes you designed your meal-time targets around while eliminating repetitive back-to-back proteins and lopsided days.</dd>
+          <dt>Downsides</dt>
+          <dd>Multi-slot day scoring must still respect repeat-cadence spans (e.g., 2-day lunches), so the search needs a bounded local-swap pass rather than exhaustive combinatorics to stay instant in the browser.</dd>
+        </dl>
+        <figure class="diagram-wrap">
+          <svg viewBox="0 0 740 140" width="740" height="140" role="img" aria-label="Before and after comparison of independent slot round-robin versus whole-day macro envelope balancing">
+            <rect x="12" y="16" width="320" height="108" rx="10" fill="#ffe4e6" stroke="#9f1239" stroke-width="1.3"/>
+            <text x="172" y="38" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9f1239">Today: Independent Slot Round-Robin</text>
+            <rect x="28" y="52" width="88" height="32" rx="6" fill="#ffffff" stroke="#9f1239" stroke-width="1"/>
+            <text x="72" y="72" text-anchor="middle" font-size="11" fill="#1c1917">BF pool[i]</text>
+            <rect x="128" y="52" width="88" height="32" rx="6" fill="#ffffff" stroke="#9f1239" stroke-width="1"/>
+            <text x="172" y="72" text-anchor="middle" font-size="11" fill="#1c1917">LU pool[j]</text>
+            <rect x="228" y="52" width="88" height="32" rx="6" fill="#ffffff" stroke="#9f1239" stroke-width="1"/>
+            <text x="272" y="72" text-anchor="middle" font-size="11" fill="#1c1917">DI pool[k]</text>
+            <text x="172" y="108" text-anchor="middle" font-size="11" fill="#9f1239">No daily sum check &middot; No protein cooldown</text>
+
+            <line x1="340" y1="70" x2="392" y2="70" stroke="#57534e" stroke-width="2"/>
+            <polygon points="392,65 402,70 392,75" fill="#57534e"/>
+
+            <rect x="408" y="16" width="320" height="108" rx="10" fill="#e6f4f1" stroke="#0f766e" stroke-width="1.3"/>
+            <text x="568" y="38" text-anchor="middle" font-size="12.5" font-weight="700" fill="#115e59">Proposed: Whole-Day Macro Envelope</text>
+            <rect x="424" y="52" width="288" height="34" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+            <text x="568" y="73" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1c1917">BF + Lean LU + Richer DI = Daily Target</text>
+            <text x="568" y="108" text-anchor="middle" font-size="11" fill="#115e59">Protein rotation + 1-tap Rebalance Unlocked</text>
+          </svg>
+          <figcaption>Coupling Breakfast, Lunch, and Dinner into a daily envelope unlocks richer dinners without breaking macro targets.</figcaption>
+        </figure>
+      </article>
+
+      <!-- Idea 4 (was 5) -->
+      <article class="idea-card" id="idea-4">
+        <h3>4. Tap-to-Inspect "Math Provenance" Receipt &amp; Inline 1-Tap Coverage Repair</h3>
+        <div class="chip-row">
+          <span class="chip chip-axis">Calculation transparency &amp; cross-screen trust</span>
+          <span class="chip chip-conf">Confidence: 90%</span>
+          <span class="chip chip-cx-low">Complexity: Low</span>
+        </div>
+        <dl class="idea-fields">
+          <dt>Description</dt>
+          <dd>Make every macro total and Fit Score pill across Vault, Enhancement, Planner, Today, and Shopping tap-to-inspect—opening a compact <strong>Math Provenance Receipt</strong> built from a single memoized <code>RecipeProductSolver</code> snapshot. The receipt shows each ingredient's abstract taxonomy binding, the exact supermarket product picked (and whether it cleared the <code>+3pt</code> churn gate), the <code>UnitConversionService</code> gram/ml math, and which asymmetric Fit-Score band (<code>Optimal</code>, <code>Grace</code>, or <code>Floor</code>) drove the score. Remove the silent <code>Math.max(100, ...)</code> / <code>Math.max(5, ...)</code> floors in <code>RecipeEnhancementService.js:396-401</code> and display an explicit coverage pill (e.g., <code>6/7 mapped &middot; &#9888; 1 missing weight</code>) that opens a 1-tap inline repair popover to bind taxonomy or set <code>itemWeight</code> on the spot.</dd>
+          <dt>Basis</dt>
+          <dd><strong>direct:</strong> <code>src/services/RecipeEnhancementService.js:70,308,396-401</code> runs <code>calculateBatchMacros</code> separately from <code>RecipeProductSolver</code> and silently clamps calories/protein/carbs/fat with hardcoded minimums; <code>src/components/recipe/RecipeEnhancementModalUI.js:154-167</code> mixes solver output with a <code>calculateBatchMacros</code> fallback; <code>src/components/planner/PlannerMealSlot.js:55</code> displays aggregate numbers with no inspectable breakdown.</dd>
+          <dt>Rationale</dt>
+          <dd>When a dynamic product solver picks an unexpected pack or an unmapped ingredient quietly drops macros, opaque numbers feel like bugs. Showing the exact working in one tap builds immediate trust and turns Data Quality from a separate chore tab into a 3-second inline fix.</dd>
+          <dt>Downsides</dt>
+          <dd>Must keep the receipt compact on small phone screens (collapsible per-ingredient rows, summary drivers first) so it clarifies rather than overwhelms.</dd>
+        </dl>
+      </article>
+
+      <!-- Idea 5 (was 6) -->
+      <article class="idea-card" id="idea-5">
+        <h3>5. Parametric "Pin &amp; Float" Culinary Goal-Seek with Strict Culinary Guardrails</h3>
+        <div class="chip-row">
+          <span class="chip chip-axis">Meal enhancement intelligence &amp; authoring</span>
+          <span class="chip chip-conf">Confidence: 82%</span>
+          <span class="chip chip-cx-high">Complexity: High</span>
+        </div>
+        <dl class="idea-fields">
+          <dt>Description</dt>
+          <dd>Building on Idea #2, replace fixed scaling rules (<code>runProteinScaling(1.2)</code>, <code>5g</code> fat, <code>70g</code> carb) and unrequested tofu injections with a safe, culprit-first <strong>Pin &amp; Float Goal-Seek</strong>. Spices, herbs, sauces, aromatics, and baking staples default to <strong>Pinned</strong> (untouched); only primary proteins, carb bases, and cooking fats can float within tight culinary bounds (e.g., oil never below 50% or 1 tsp, carbs &plusmn;25%, protein +0% to +40%, rounded to cookable 5g/10g/half-unit increments). You pick a target (e.g., <em>Hit 85+ Fit Score</em>) and review the exact before/after gram diff with a 1-tap A/B Bypass toggle before saving.</dd>
+          <dt>Basis</dt>
+          <dd><strong>direct:</strong> <code>src/services/RecipeEnhancementService.js:100,265,299-303,331-332</code> applies rigid hardcoded multipliers (<code>1.2</code> protein, <code>5g</code> fat cap, <code>70g</code> carb cap) and automatically inserts <code>'Firm Tofu (or Diced Chicken Breast)'</code> whenever protein is below 25g regardless of dish type. <strong>reasoned:</strong> Blanket scaling ruins culinary ratios and erodes trust, whereas default-pinned structural ingredients and tight cookable bounds keep enhanced dishes genuinely edible.</dd>
+          <dt>Rationale</dt>
+          <dd>Turns PlatePlan from a macro calculator into a safe meal-enhancement co-pilot: it protects what makes the dish taste good while finding the smallest realistic edit to reach 85+.</dd>
+          <dt>Downsides</dt>
+          <dd>Depends on Idea #2 landing first; requires careful mobile UI simplicity so adjusting a pin/float lock is a single tap per ingredient.</dd>
+        </dl>
+      </article>
+
+      <!-- Idea 6 (was 7) -->
+      <article class="idea-card" id="idea-6">
+        <h3>6. Context-Aware Cook Mode (2-Portion Single Cook vs. Meal-Prep Batch Banner &amp; Fridge Swaps)</h3>
+        <div class="chip-row">
+          <span class="chip chip-axis">Kitchen &amp; mobile workflow friction</span>
+          <span class="chip chip-conf">Confidence: 86%</span>
+          <span class="chip chip-cx-med">Complexity: Medium</span>
+        </div>
+        <dl class="idea-fields">
+          <dt>Description</dt>
+          <dd>Make the Today recipe card match what you are actually cooking tonight. If a Vault recipe makes 6 portions but tonight's slot is a single meal for 2, scale the recipe card cleanly to <strong>2 portions</strong>. If the slot is part of a multi-day meal-prep batch (fixing <code>mealPrepGroups</code> in <code>MealPlanGeneratorService.js:454-462</code> so it reflects the true planned batch portions rather than hardcoded <code>assignedDays.length * 2</code>), show a clear <strong>Meal Prep Batch banner</strong> (e.g., <em>"Meal Prep: cooking 4 portions — covers Tue Dinner + Wed Lunch"</em>) and scale ingredients to that batch size. Pair this with a stove-side <strong>Cook Mode</strong> (screen wake-lock, step checkoffs, and a quick "Used something else?" swap if you grabbed a different ingredient from the fridge tonight).</dd>
+          <dt>Basis</dt>
+          <dd><strong>direct:</strong> <code>src/services/MealPlanGeneratorService.js:454-462</code> hardcodes <code>servings: assignedDays.length * 2</code> on <code>mealPrepGroups</code> regardless of planned batch structure; <code>TodayView.js</code> currently shows daily macro snapshots and eaten toggles without a meal-prep batch banner, wake-lock Cook Mode, or stove-side swap. <strong>external:</strong> MacroFactor's bulk-cooking flexibility shows that aligning stove-side portion display with real cooking batches keeps household planners accurate.</dd>
+          <dt>Rationale</dt>
+          <dd>Removes mental portion math at the stove: you immediately see 2-portion quantities for a normal dinner, and you get an unmistakable batch prompt + batch quantities whenever tonight is a meal-prep cook.</dd>
+          <dt>Downsides</dt>
+          <dd>Requires clear visual distinction between "Cook 2 portions tonight" and "Batch-cook 4 portions for Tue + Wed" so neither partner accidentally under-cooks a prepped meal.</dd>
+        </dl>
+        <figure class="diagram-wrap">
+          <svg viewBox="0 0 740 120" width="740" height="120" role="img" aria-label="Yield-native batch cook drawdown from Sunday cook to leftover slots and Today Cook Mode">
+            <rect x="14" y="30" width="150" height="60" rx="8" fill="#e6f4f1" stroke="#0f766e" stroke-width="1.5"/>
+            <text x="89" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#115e59">Cook 1 Batch (6 srv)</text>
+            <text x="89" y="73" text-anchor="middle" font-size="10.5" fill="#115e59">Canonical yield = 6</text>
+
+            <line x1="164" y1="60" x2="210" y2="60" stroke="#57534e" stroke-width="1.5"/>
+            <polygon points="210,55 220,60 210,65" fill="#57534e"/>
+
+            <rect x="220" y="18" width="145" height="24" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+            <text x="292" y="34" text-anchor="middle" font-size="11" fill="#1c1917">Sun Dinner (-2 srv)</text>
+            <rect x="220" y="48" width="145" height="24" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+            <text x="292" y="64" text-anchor="middle" font-size="11" fill="#1c1917">Mon Lunch (-2 srv)</text>
+            <rect x="220" y="78" width="145" height="24" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+            <text x="292" y="94" text-anchor="middle" font-size="11" fill="#1c1917">Tue Lunch (-2 srv)</text>
+
+            <line x1="365" y1="60" x2="410" y2="60" stroke="#57534e" stroke-width="1.5"/>
+            <polygon points="410,55 420,60 410,65" fill="#57534e"/>
+
+            <rect x="420" y="24" width="306" height="72" rx="8" fill="#fef3c7" stroke="#92400e" stroke-width="1.4"/>
+            <text x="573" y="47" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">Today "Cook Mode" Sheet</text>
+            <text x="573" y="66" text-anchor="middle" font-size="11" fill="#92400e">Wake-lock &middot; Scaled batch qty &middot; Fridge swap</text>
+            <text x="573" y="83" text-anchor="middle" font-size="11" fill="#92400e">1-tap "Roll Leftovers to Tomorrow"</text>
+          </svg>
+          <figcaption>Canonical recipe yield drives both shopping quantities and linked leftover slots, closing the loop on Today.</figcaption>
+        </figure>
+      </article>
+    </section>
+
+    <section id="rejection-summary">
+      <h2>Rejection Summary</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Idea</th>
+              <th>Reason Rejected</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>Self-Teaching Household Alias &amp; Prep-Token Loop</td>
+              <td>Basis refuted by verification: <code>learnIngredientAlias</code> already exists (<code>src/store/actions/pantryActions.js:111</code>) and is already wired into the wizard alias prompt (<code>RecipeWizardAliasesPrompt.js:128</code>, Step 2/3 handlers).</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>PWA <code>GET</code> Web Share Target as Standalone URL Importer</td>
+              <td>Weak basis: iOS Safari does not support <code>share_target</code>, and a static GitHub Pages PWA cannot <code>fetch(url)</code> past browser CORS without a backend; the valid in-tab bookmarklet / iOS Shortcut approach was merged into Idea #1.</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>Parametric Recipe Lenses Replacing <code>recipe.enhanced</code></td>
+              <td>Too expensive relative to value: 253 <code>.enhanced</code> consumers across <code>src/</code> plus live Firestore documents create a high migration blast radius compared to keeping a solver-synced enhanced variant.</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>Pantry-First / Open-Pack "Use-It-Up" Reverse Planner</td>
+              <td>Weak basis: conflates static catalog <code>packSize</code> with live fridge inventory (<code>ShoppingListService.js:5</code> explicitly notes household stock is not tracked), requiring an unstated inventory-tracking loop first.</td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td>ActionBridge <code>data-pp-*</code> Sweep &amp; Dual Planner Swap Cleanup</td>
+              <td>Below ambition floor / partially stale: <code>data-pp-*</code> is already 0 occurrences across <code>index.html</code> and <code>src/</code>, and <code>index.html</code> has 0 inline <code>on*=</code> handlers; collapsing <code>swap-slot</code> into <code>searchable-swap-slot</code> is routine cleanup rather than a strategic direction.</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td>Bundled Composite Proposals (End-to-End Capture / Studio / Weekly Bundles)</td>
+              <td>Duplicates stronger standalone ideas: unbundled into independently brainstormable survivors (#1–#7) so each direction can be scoped and shipped cleanly without coupling unrelated work.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="composition-signal">
+      Composed 2026-12-11T08:33Z by ce-ideate from user request on PlatePlan meal planning, meal enhancement, calculations, UX consistency, and multi-format recipe parsing.
+    </footer>
+  </main>
+</body>
+</html>

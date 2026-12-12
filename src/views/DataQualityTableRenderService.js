@@ -135,6 +135,14 @@ function initDataQualityEvents(container) {
       openSubtypeOrphanResolverModal({ subtypeId, parentId, productId, type });
       return;
     }
+    if (action === 'clear-recipe-flag') {
+      const recipeId = btn.dataset.recipeId;
+      if (recipeId && typeof window.toggleRecipeNeedsFixing === 'function') {
+        await window.toggleRecipeNeedsFixing(recipeId, { forceClear: true });
+        renderDataQualityView();
+      }
+      return;
+    }
     if (action === 'edit-recipe') {
       const recipeId = btn.dataset.recipeId;
       if (typeof window.openRecipeWizard === 'function') {
@@ -205,7 +213,8 @@ export function renderDataQualityView() {
     }
   }
 
-  const totalIssues = audit.totalCount || 0;
+  const flaggedRecipes = (state.recipes || []).filter(r => r && r.needsFixing);
+  const totalIssues = (audit.totalCount || 0) + flaggedRecipes.length;
   const blockers = audit.orphans.length;
   const gaps = audit.densityMismatch.length;
   const healthScore = Math.max(0, Math.min(100, Math.round(100 - (blockers * 4 + gaps * 1))));
@@ -250,6 +259,8 @@ export function renderDataQualityView() {
   } catch (e) {
     servingsMealTypeIssues = [];
   }
+
+  // flaggedRecipes computed above for KPI banner totalIssues
 
   container.innerHTML = `
     <div style="max-width:920px; margin:0 auto; padding:20px; box-sizing:border-box;">
@@ -304,6 +315,28 @@ export function renderDataQualityView() {
 
       <!-- Health Pillars Grid -->
       <div style="display:grid; grid-template-columns:1fr; gap:16px;">
+
+        <!-- 00. FLAGGED RECIPES (NEEDS FIXING) CARD -->
+        ${renderAuditCard('Flagged Recipes (Needs Fixing)', '🚩', flaggedRecipes, (item) => `
+          <div style="padding:12px 14px; background:var(--surface2); border:1px solid var(--border,#e7e5e4); border-radius:10px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="min-width:0; flex:1;">
+              <strong style="font-size:13.5px; color:var(--text);">${escapeHtml(item.name || item.title || 'Untitled Recipe')}</strong>
+              <div style="font-size:12px; color:var(--text2,#78716c); margin-top:3px;">
+                ${item.needsFixingNote ? escapeHtml(item.needsFixingNote) : 'Flagged for manual review — excluded from meal plan generation.'}
+              </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-shrink:0;">
+              <button type="button" class="btn sm primary dq-action-btn"
+                data-action-dq="edit-recipe"
+                data-recipe-id="${escapeAttr(item.id)}"
+                style="background:var(--primary,#4f46e5); color:#fff; font-weight:600;">Edit in Wizard</button>
+              <button type="button" class="btn sm ghost dq-action-btn"
+                data-action-dq="clear-recipe-flag"
+                data-recipe-id="${escapeAttr(item.id)}"
+                style="font-weight:600; color:#059669;">✅ Clear Flag</button>
+            </div>
+          </div>
+        `)}
         
         <!-- 0A. SERVINGS & MEAL-TYPE SUGGESTIONS CARD -->
         ${renderAuditCard('Servings & Meal-Type Suggestions', '🍽️', servingsMealTypeIssues, (item) => {

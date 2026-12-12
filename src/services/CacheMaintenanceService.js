@@ -52,15 +52,18 @@ export async function runDeferredMaintenance(preferencesData, mergedCategories, 
     }
 
     try {
-      const { migrateLegacyRecipeProductBindings, sanitizeStoredAliasesAndItemWeights } = await import('./MaintenanceService.js');
+      const { migrateLegacyRecipeProductBindings, sanitizeStoredAliasesAndItemWeights, migrateVerboseRecipeMethodSteps } = await import('./MaintenanceService.js');
       if (typeof sanitizeStoredAliasesAndItemWeights === 'function') {
         await sanitizeStoredAliasesAndItemWeights();
       }
       if (typeof migrateLegacyRecipeProductBindings === 'function') {
         await migrateLegacyRecipeProductBindings();
       }
+      if (typeof migrateVerboseRecipeMethodSteps === 'function') {
+        await migrateVerboseRecipeMethodSteps();
+      }
     } catch (e) {
-      console.warn('[Maintenance] migrateLegacyRecipeProductBindings / sanitizeStoredAliasesAndItemWeights failed:', e);
+      console.warn('[Maintenance] migrateLegacyRecipeProductBindings / sanitizeStoredAliasesAndItemWeights / migrateVerboseRecipeMethodSteps failed:', e);
     }
 
     // Scrub products with kJ stored as calories

@@ -12,6 +12,7 @@ import {
   resolveProductItemWeight,
   classifyIngredientRole
 } from './NutritionService.js';
+import { resolveSwapWeightOrVolume } from './UnitConversionService.js';
 import { compareProductsByStrategy } from './PantryHierarchyService.js';
 import { toGrams } from './UnitConversionService.js';
 import { cleanIngredientPhraseForAlias, stemIngredientName } from './RecipeIngredientParser.js';
@@ -278,7 +279,7 @@ function resolveOverrideProduct(line, lineKey, productOverrides, index) {
     if (!targetId) continue;
     const found = index.productsById.get(String(targetId))
       || index.productsByNameLower.get(String(targetId).trim().toLowerCase());
-    if (found) return found;
+    if (found) return { product: found, overrideMeta: typeof val === 'object' ? val : null };
   }
   return null;
 }
@@ -299,10 +300,10 @@ export function buildLineCandidates(line, lineKey, index, { criterion = 'highest
     return { pool: [], baseline: null, pinned: false, bindingLevel: 'none' };
   }
 
-  // 0. Explicit override (manual swap or frozen plan selection)
-  const overrideProd = resolveOverrideProduct(line, lineKey, productOverrides, index);
-  if (overrideProd) {
-    return { pool: [overrideProd], baseline: overrideProd, pinned: true, bindingLevel: 'override' };
+  // 0. Explicit override (manual swap)
+  const overrideRes = resolveOverrideProduct(line, lineKey, productOverrides, index);
+  if (overrideRes?.product) {
+    return { pool: [overrideRes.product], baseline: overrideRes.product, pinned: true, bindingLevel: 'override', overrideMeta: overrideRes.overrideMeta || null };
   }
 
   const subId = line.subtypeId || line.subTypeId || null;
@@ -650,7 +651,7 @@ function solveForSingleMealType(recipe, variant, ingredients, lineKeys, index, c
     if (!line || line.excludeNutrition) continue;
     nutritionLineCount++;
 
-    const { pool, baseline, pinned, bindingLevel } = buildLineCandidates(line, lineKey, index, {
+    const { pool, baseline, pinned, bindingLevel, overrideMeta } = buildLineCandidates(line, lineKey, index, {
       criterion,
       productOverrides
     });
@@ -665,8 +666,21 @@ function solveForSingleMealType(recipe, variant, ingredients, lineKeys, index, c
     }
 
     matchedCount++;
-    const qty = Number(line.qty ?? line.quantity ?? line.amount ?? 1) || 1;
-    const unit = line.unit || 'g';
+    let qty = Number(line.qty ?? line.quantity ?? line.amount ?? 1) || 1;
+    let unit = line.unit || 'g';
+    if (bindingLevel === 'override' && overrideMeta?.convertToWeightVolume) {
+      const converted = resolveSwapWeightOrVolume({
+        qty,
+        unit,
+        ingredientName: line.name || line.raw || '',
+        sourceItemWeightG: overrideMeta.sourceItemWeightG || 0,
+        targetProduct: baseline
+      });
+      if (converted.converted && converted.qty > 0) {
+        qty = converted.qty;
+        unit = converted.unit;
+      }
+    }
     const nutOpts = {
       isCloveCount: Boolean(line.isCloveCount || /\bcloves?\b/i.test(line.raw || ''))
     };

@@ -91,7 +91,7 @@ export function renderRecipeCardShell({
 /**
  * Renders the recipe actions dropdown items.
  */
-export function renderRecipeActionsItems(recipeId, isFav, variant = 'original') {
+export function renderRecipeActionsItems(recipeId, isFav, variant = 'original', isNeedsFixing = false) {
   const rId = escapeAttr(recipeId);
   const isEnh = variant === 'enhanced';
 
@@ -128,6 +128,9 @@ export function renderRecipeActionsItems(recipeId, isFav, variant = 'original') 
     </button>
     <button type="button" class="action-menu-item" data-action="menu-favorite" style="display:flex;align-items:center;gap:8px;padding:8px 12px;border:none;background:none;width:100%;text-align:left;cursor:pointer;border-radius:6px;font-weight:500;color:var(--text, #111);">
       <span>${isFav ? '❤️' : '🤍'}</span> ${isFav ? 'Remove Favourite' : 'Add Favourite'}
+    </button>
+    <button type="button" class="action-menu-item" data-action="menu-flag-fix" style="display:flex;align-items:center;gap:8px;padding:8px 12px;border:none;background:none;width:100%;text-align:left;cursor:pointer;border-radius:6px;font-weight:500;color:${isNeedsFixing ? '#059669' : '#d97706'};">
+      <span>${isNeedsFixing ? '✅' : '🚩'}</span> ${isNeedsFixing ? 'Clear Fix Flag' : 'Flag for Update'}
     </button>
     <div style="height:1px;background:var(--border, #eee);margin:4px 0"></div>
     <button type="button" class="action-menu-item" data-action="menu-delete" style="display:flex;align-items:center;gap:8px;padding:8px 12px;border:none;background:none;width:100%;text-align:left;cursor:pointer;border-radius:6px;font-weight:500;color:#ef4444;">
