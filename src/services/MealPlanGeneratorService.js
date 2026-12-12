@@ -412,29 +412,155 @@ export function generateMealPlan(options = {}) {
 
   const isSlotAnchored = (slot) => Boolean(slot?.isPinned || slot?.pinned || slot?.isSkipped);
 
+  // Resolve household daily macro target for whole-day tie-breaker balancing (strictly within per-meal Fit Score brake)
+  const prefsForTarget = state.preferences || state.userPrefs || {};
+  const hp = state.householdProfile || {};
+  const eDailyKcal = Number(prefsForTarget?.profiles?.elliott?.dailyKcal || prefsForTarget?.nutritionTargets?.elliott?.dailyKcal || hp?.elliott?.calories || 2100);
+  const cDailyKcal = Number(prefsForTarget?.profiles?.chloe?.dailyKcal || prefsForTarget?.nutritionTargets?.chloe?.dailyKcal || hp?.chloe?.calories || 1750);
+  const eDailyProt = Number(prefsForTarget?.profiles?.elliott?.dailyProtein || prefsForTarget?.nutritionTargets?.elliott?.dailyProtein || hp?.elliott?.protein || 150);
+  const cDailyProt = Number(prefsForTarget?.profiles?.chloe?.dailyProtein || prefsForTarget?.nutritionTargets?.chloe?.dailyProtein || hp?.chloe?.protein || 120);
+  const avgDailyTargetKcal = Math.max(1200, (eDailyKcal + cDailyKcal) / 2);
+  const avgDailyTargetProt = Math.max(80, (eDailyProt + cDailyProt) / 2);
+
+  // Track running per-day (cal, prot) totals from already-assigned slots (including pinned anchors)
+  const recipeByIdMap = new Map();
+  allRecipes.forEach(r => { if (r?.id) recipeByIdMap.set(String(r.id), r); });
+
+  const getCandidateMacros = (rec) => {
+    if (!rec) return { cal: 0, prot: 0 };
+    const cal = Number(rec.macros?.calories ?? rec.macros?.cal ?? rec.calories ?? rec.cal ?? rec.nutrition?.perServing?.cal ?? 0) || 0;
+    const prot = Number(rec.macros?.protein ?? rec.macros?.prot ?? rec.protein ?? rec.prot ?? rec.nutrition?.perServing?.prot ?? 0) || 0;
+    return { cal, prot };
+  };
+
+  const pickActiveDaySlot = (dayObj, mt) => {
+    const sE = dayObj?.[`${mt}E`];
+    const sC = dayObj?.[`${mt}C`];
+    if (sE && !sE.isSkipped && !sE.skipped && (sE.recipeId || sE.id)) return sE;
+    if (sC && !sC.isSkipped && !sC.skipped && (sC.recipeId || sC.id)) return sC;
+    return null;
+  };
+
+  const resolveSlotRecipeRecord = (slot) => {
+    if (!slot) return null;
+    const baseId = String(slot.recipeId || slot.id || '');
+    if (!baseId) return null;
+    if (slot.variant === 'enhanced' && recipeByIdMap.has(`${baseId}::enhanced`)) {
+      return recipeByIdMap.get(`${baseId}::enhanced`);
+    }
+    return recipeByIdMap.get(baseId) || null;
+  };
+
+  const getSlotDayMacros = (dayNum) => {
+    const dayObj = slots[dayNum] || {};
+    let cal = 0;
+    let prot = 0;
+    ['breakfast', 'lunch', 'dinner'].forEach(mt => {
+      const s = pickActiveDaySlot(dayObj, mt);
+      const rec = resolveSlotRecipeRecord(s);
+      if (rec) {
+        const m = getCandidateMacros(rec);
+        cal += m.cal;
+        prot += m.prot;
+      }
+    });
+    return { cal, prot };
+  };
+
+  const getDayMealProteinKw = (dayNum, mealType) => {
+    const s = pickActiveDaySlot(slots[dayNum], mealType);
+    const rec = resolveSlotRecipeRecord(s);
+    return rec ? detectPrimaryProteinKeyword(rec) : '';
+  };
+
   const fillMealType = (mealType, pool, repeatCount) => {
     if (!Array.isArray(pool) || pool.length === 0) return;
-    let poolIdx = 0;
+    const enrichedPool = pool.map((rec, idx) => ({
+      rec,
+      idx,
+      macros: getCandidateMacros(rec),
+      proteinKw: detectPrimaryProteinKeyword(rec)
+    }));
+    const usedCounts = new Map();
+    let prevProteinKw = '';
     let d = 1;
+
     while (d <= days) {
       const eAnchored = isSlotAnchored(slots[d]?.[`${mealType}E`]);
       const cAnchored = isSlotAnchored(slots[d]?.[`${mealType}C`]);
 
       // Skip day if both individuals already have an anchor (pinned or skipped)
       if (eAnchored && cAnchored) {
+        const anchoredKw = getDayMealProteinKw(d, mealType);
+        if (anchoredKw) prevProteinKw = anchoredKw;
         d++;
         continue;
       }
 
-      const recipe = pool[poolIdx % pool.length];
-      poolIdx++;
+      if (d > 1 && !prevProteinKw) {
+        prevProteinKw = getDayMealProteinKw(d - 1, mealType);
+      }
+
+      // Check whether distinct proteins exist in pool (soft cooldown relaxes cleanly when pool has only 1 protein)
+      const hasDistinctProtein = Boolean(prevProteinKw && prevProteinKw !== 'other')
+        && enrichedPool.some(c => c.proteinKw !== prevProteinKw);
+      const span = Math.min(repeatCount, days - d + 1);
+
+      // Score all candidates (every candidate already passed the per-meal Fit Score brake)
+      let bestCand = enrichedPool[0];
+      let bestCost = Infinity;
+      const isFinalMealOfDay = mealType === 'dinner';
+
+      for (const cand of enrichedPool) {
+        const rKey = String(cand.rec.originalId || cand.rec.id || cand.idx);
+        const timesUsed = usedCounts.get(rKey) || 0;
+        let cost = timesUsed * 20;
+
+        // Soft consecutive-day primary-protein cooldown (ignore 'other' fallback)
+        if (hasDistinctProtein && cand.proteinKw && cand.proteinKw !== 'other' && cand.proteinKw === prevProteinKw) {
+          cost += 30;
+        }
+
+        // Whole-day macro envelope tie-breaker across the span's days
+        let dayDiffSum = 0;
+        for (let s = 0; s < span; s++) {
+          const curDay = d + s;
+          const existing = getSlotDayMacros(curDay);
+          const projCal = existing.cal + cand.macros.cal;
+          const projProt = existing.prot + cand.macros.prot;
+          if (isFinalMealOfDay && projCal > 0) {
+            const calErr = Math.abs(projCal - avgDailyTargetKcal) / avgDailyTargetKcal;
+            const protErr = Math.abs(projProt - avgDailyTargetProt) / avgDailyTargetProt;
+            dayDiffSum += (calErr * 10) + (protErr * 8);
+          } else if (existing.cal > 0 && cand.macros.cal > 0) {
+            // Gentle nudge against stacking two heavy meals before dinner
+            const budgetShare = mealType === 'lunch' ? 0.65 : 0.35;
+            const overBudget = Math.max(0, (projCal - (avgDailyTargetKcal * budgetShare)) / avgDailyTargetKcal);
+            dayDiffSum += overBudget * 8;
+          }
+        }
+        cost += dayDiffSum / Math.max(1, span);
+        // Deterministic tiny tie-break preserving pool quality order + optional rebalance jitter
+        cost += cand.idx * 0.05 + (options.rebalanceJitter ? Math.random() * 2.5 : 0);
+
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestCand = cand;
+        }
+      }
+
+      const recipe = bestCand.rec;
+      const rKey = String(recipe.originalId || recipe.id || bestCand.idx);
+      usedCounts.set(rKey, (usedCounts.get(rKey) || 0) + 1);
+      if (bestCand.proteinKw) prevProteinKw = bestCand.proteinKw;
+
       const [baseRecipeId, variantFromId] = String(recipe.id || '').split('::');
       const recipeId = recipe.originalId || baseRecipeId;
       const variant = recipe._variant || variantFromId || 'original';
       const instanceId = `inst_${recipeId}_d${d}_${Math.random().toString(36).substr(2, 5)}`;
       const assignedDays = [];
+      let actualAssignedServings = 0;
 
-      const span = Math.min(repeatCount, days - d + 1);
       for (let s = 0; s < span; s++) {
         const curDay = d + s;
         if (!slots[curDay]) slots[curDay] = {};
@@ -446,18 +572,25 @@ export function generateMealPlan(options = {}) {
         }
 
         const slotData = { id: recipeId, recipeId, variant, instanceId, isSkipped: false, skipped: false, isSplit: false, pinned: false };
-        if (!curEAnchored) slots[curDay][`${mealType}E`] = slotData;
-        if (!curCAnchored) slots[curDay][`${mealType}C`] = slotData;
+        if (!curEAnchored) {
+          slots[curDay][`${mealType}E`] = slotData;
+          actualAssignedServings += 1;
+        }
+        if (!curCAnchored) {
+          slots[curDay][`${mealType}C`] = { ...slotData };
+          actualAssignedServings += 1;
+        }
         assignedDays.push(curDay);
       }
 
       if (assignedDays.length > 1) {
         mealPrepGroups.push({
           id: `prep_${instanceId}`,
+          instanceId,
           recipeId: recipeId,
           mealType,
           days: assignedDays,
-          servings: assignedDays.length * 2
+          servings: actualAssignedServings
         });
       }
 
@@ -481,6 +614,70 @@ export function generateMealPlan(options = {}) {
   };
 
   return stripPlanPayload(draftPlan);
+}
+
+/**
+ * Rebalances all unlocked (non-pinned, non-skipped) slots in an existing plan using
+ * the guardrailed whole-day tie-breaker + soft protein rotation while preserving
+ * pinned/swapped meals, eatenMeals, shoppingAtHome, substitutions, and Step 1 skeletonGrid.
+ */
+export function rebalanceUnlockedPlanSlots(currentPlan, options = {}) {
+  if (!currentPlan || !currentPlan.slots) return currentPlan;
+  // Build tempSkeleton strictly from currentPlan.slots so stale Step 1 flat keys
+  // (`"${d}_${mealType}"`) never revert Step 2 swaps; original skeletonGrid is restored below.
+  const tempSkeleton = {};
+  const numDays = Number(currentPlan.days || 7);
+
+  for (let d = 1; d <= numDays; d++) {
+    const daySlots = currentPlan.slots[d] || {};
+    ['breakfast', 'lunch', 'dinner'].forEach(mt => {
+      const sE = daySlots[`${mt}E`];
+      const sC = daySlots[`${mt}C`];
+      const eLocked = Boolean(sE?.isPinned || sE?.pinned || sE?.isSkipped);
+      const cLocked = Boolean(sC?.isPinned || sC?.pinned || sC?.isSkipped);
+      if (eLocked || cLocked) {
+        if (!tempSkeleton[d]) tempSkeleton[d] = {};
+        const sameShared = eLocked && cLocked
+          && Boolean(sE?.isSkipped) === Boolean(sC?.isSkipped)
+          && String(sE?.recipeId || '') === String(sC?.recipeId || '')
+          && String(sE?.variant || 'original') === String(sC?.variant || 'original')
+          && !sE?.isSplit && !sC?.isSplit;
+
+        if (sameShared) {
+          tempSkeleton[d][mt] = sE.isSkipped
+            ? { isSkipped: true, status: 'skipped' }
+            : { recipeId: sE.recipeId, variant: sE.variant || 'original', isPinned: true };
+        } else {
+          tempSkeleton[d][mt] = {
+            isSplit: true,
+            elliott: eLocked && sE
+              ? (sE.isSkipped ? { isSkipped: true } : { recipeId: sE.recipeId, variant: sE.variant || 'original', isPinned: true })
+              : null,
+            chloe: cLocked && sC
+              ? (sC.isSkipped ? { isSkipped: true } : { recipeId: sC.recipeId, variant: sC.variant || 'original', isPinned: true })
+              : null
+          };
+        }
+      }
+    });
+  }
+
+  const regenerated = generateMealPlan({
+    ...options,
+    days: numDays,
+    startDate: currentPlan.startDate,
+    cadence: currentPlan.cadence || options.cadence,
+    skeletonGrid: tempSkeleton,
+    rebalanceJitter: options.rebalanceJitter !== false
+  });
+
+  return stripPlanPayload({
+    ...regenerated,
+    skeletonGrid: currentPlan.skeletonGrid || {},
+    eatenMeals: currentPlan.eatenMeals || {},
+    shoppingAtHome: currentPlan.shoppingAtHome || {},
+    substitutions: currentPlan.substitutions || {}
+  });
 }
 
 /**

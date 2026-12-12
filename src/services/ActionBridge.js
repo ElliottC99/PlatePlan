@@ -202,6 +202,11 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
+  if (normalizedAction === 'rebalance-unlocked-plan') {
+    import('../views/PlannerView.js').then(m => m.rebalanceCurrentDraftPlan?.());
+    return true;
+  }
+
   if (normalizedAction === 'open-math-provenance') {
     const recipeId = ds.recipeId || target.getAttribute('data-recipe-id') || '';
     const variant = ds.variant || target.getAttribute('data-variant') || 'original';

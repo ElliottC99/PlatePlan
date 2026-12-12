@@ -164,7 +164,10 @@ export function formatRecipeIngredientRow(ing, state = null, scaleMultiplier = 1
   }
 
   const fullText = qtyPrefix ? `${formattedLine} (${escapeHtml(qtyPrefix)})` : formattedLine;
-  return comment ? `${fullText} — <span style="font-style:italic; color:var(--text2);">${escapeHtml(comment)}</span>` : fullText;
+  const fridgeSwapBtn = (solveContext?.allowFridgeSwap && solvedLineKey)
+    ? ` <button type="button" class="btn xs ghost" data-action="open-cook-fridge-swap" data-line-key="${escapeAttr(solvedLineKey)}" data-ing-name="${escapeAttr(ingredientLabel || 'ingredient')}" style="font-size:10.5px;padding:1px 6px;margin-left:4px;opacity:0.85;" title="Log a one-off stove-side swap (updates Today only)">⇄ Used something else?</button>`
+    : '';
+  return comment ? `${fullText} — <span style="font-style:italic; color:var(--text2);">${escapeHtml(comment)}</span>${fridgeSwapBtn}` : `${fullText}${fridgeSwapBtn}`;
 }
 
 /**
@@ -295,6 +298,9 @@ export function renderRecipeDetailModalContent(props = {}) {
               ✨ Auto-Enhance (85+)
             </button>
           `}
+          <button type="button" id="modal-recipe-cook-mode-btn" class="btn sm ${props.cookModeActive ? 'primary' : 'secondary'}" style="padding:6px 10px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border-radius:8px;cursor:pointer;" data-action="toggle-cook-mode" aria-pressed="${props.cookModeActive ? 'true' : 'false'}">
+            ${props.cookModeActive ? '🍳 Cook Mode: ON' : '🍳 Cook Mode'}
+          </button>
           ${recipeId ? `
             <button type="button" id="modal-recipe-review-btn" class="btn secondary" style="padding:6px 10px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;border-radius:8px;border:1px solid var(--border,#ccc);background:var(--surface,#fff);cursor:pointer;" data-action="open-recipe-wizard-review" data-recipe-id="${escapeAttr(recipeId)}" data-variant="${escapeAttr(variantKey)}" aria-label="Review recipe" title="Review recipe">
               🔍 Review

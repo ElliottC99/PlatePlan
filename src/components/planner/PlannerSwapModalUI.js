@@ -268,7 +268,8 @@ export function swapSlot(day, slot, id) {
 
   if (id) {
     const parsed = typeof window.parsePlanRecipeValue === 'function' ? window.parsePlanRecipeValue(id) : { id, variant: 'original' };
-    const slotObj = typeof window.makePlanSlot === 'function' ? window.makePlanSlot(parsed.id, parsed.variant) : { id: parsed.id, recipeId: parsed.id, variant: parsed.variant };
+    const baseSlot = typeof window.makePlanSlot === 'function' ? window.makePlanSlot(parsed.id, parsed.variant) : { id: parsed.id, recipeId: parsed.id, variant: parsed.variant };
+    const slotObj = { ...baseSlot, pinned: true, isPinned: true };
     getState().currentPlan.slots[day][slot] = slotObj;
     if (typeof window.setPlanSlotReason === 'function') window.setPlanSlotReason(day, slot, '');
     if (isDualView && counterpartKey) {

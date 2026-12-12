@@ -8,6 +8,7 @@ import { getShoppingLineStateKey } from '../utils/shoppingUtils.js';
 import { subscribe, store, Store, setCurrentPlan } from '../store/store.js';
 import { getState } from '../store/coreState.js';
 import { saveCurrentPlan } from '../services/HouseholdRepository.js';
+import { rebalanceUnlockedPlanSlots } from '../services/MealPlanGeneratorService.js';
 import * as GeneratorConstraintsForm from '../components/generator/GeneratorConstraintsForm.js';
 import { renderWizardStep2, renderWizardStep3 } from './PlannerRenderService.js';
 import { renderHistoryPanel, getPlanDateRangeLabel, getPlanRecipeIds } from '../components/planner/PlannerGridUI.js';
@@ -108,6 +109,24 @@ export function renderPlannerWizard() {
   
   if (currentStep === 1) {
     GeneratorConstraintsForm.bindConstraintEvents(host, renderPlannerWizard);
+  }
+}
+
+export function rebalanceCurrentDraftPlan() {
+  const state = getState() || {};
+  const plan = state.currentPlan;
+  if (!plan || !plan.slots) return;
+  const planSettings = state.preferences?.mealPlanSettings || {};
+  const opts = state.currentPlanOptions || {};
+  const rebalanced = rebalanceUnlockedPlanSlots(plan, {
+    minFitScore: opts.minFitScore ?? planSettings.minFitScore ?? 70,
+    maxFitScore: opts.maxFitScore ?? planSettings.maxFitScore ?? 100
+  });
+  setCurrentPlan(rebalanced);
+  saveCurrentPlan(rebalanced).catch(err => console.warn('[PlannerView] Failed saving rebalanced plan:', err));
+  renderPlannerWizard();
+  if (typeof window !== 'undefined' && typeof window.showPlatePlanToast === 'function') {
+    window.showPlatePlanToast('⚖️ Unlocked slots rebalanced around your locked meals.', 'success');
   }
 }
 

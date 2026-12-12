@@ -1,6 +1,7 @@
 ---
 title: The whole-document plan save erases any plans/current field not on its list
 date: 2026-10-27
+last_updated: 2026-12-11
 category: database-issues
 module: meal plan persistence (plans/current)
 problem_type: database_issue
@@ -33,7 +34,7 @@ tags: [firestore, plans-current, saveCurrentPlan, stripPlanPayload, setActivePla
 
 ## Solution
 
-`stripPlanPayload` (`src/models/MealPlannerModel.js`) is the list of fields `saveCurrentPlan` writes. It now keeps sanitised `substitutions` and `productSelections`, as it already did for `eatenMeals` and `shoppingAtHome` (commit `23023e4` on `dev/review-state`, pending merge to `main`). `scripts/test_today_view.js` checks that each of these fields survives `stripPlanPayload`.
+`stripPlanPayload` (`src/models/MealPlannerModel.js`) is the allowlist of fields `saveCurrentPlan` writes. It keeps sanitised `substitutions`, `eatenMeals`, and `shoppingAtHome` (and preserves `mealPrepGroups[].instanceId`). `productSelections` was previously kept too, but was later retired as vestigial — `stripPlanPayload` (`src/models/MealPlannerModel.js:213-224`) now intentionally drops `productSelections`, and `scripts/test_today_view.js:129` verifies both that `substitutions` survive and that vestigial `productSelections` are dropped.
 
 ## Why This Works
 
@@ -54,4 +55,5 @@ A merge write adds fields; the next whole-document write removes every field the
 ## Related Issues
 
 - `docs/plans/2026-10-27-1549-fix-today-and-step3-shopping-plan.md` (U9 and the code-review fixes).
+- `docs/solutions/logic-errors/planner-skeleton-dual-key-precedence-and-rebalance-contract.md` (companion doc covering `mealPrepGroups[].instanceId` preservation in `stripPlanPayload` and `skeletonGrid` dual-key precedence).
 - Still open: a swap can start from a stale `state.plan` copy, because the realtime update refreshes only `currentPlan` (listed in that plan's Deferred to Follow-Up Work).

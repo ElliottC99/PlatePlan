@@ -64,8 +64,9 @@ export function renderWizardStep2(plan) {
           <h2 style="margin:0;font-size:18px;font-weight:700">Step 2: Review Generated Meal Plan</h2>
           <div style="font-size:13px;color:var(--text2);margin-top:4px">Review daily macro fits and swap any meal directly inline.</div>
         </div>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn ghost sm" data-action="set-step" data-step="1">← Edit Requests</button>
+          <button type="button" class="btn ghost sm" data-action="rebalance-unlocked-plan" title="Re-balance all unlocked meals while keeping pinned and swapped slots">⚖️ Rebalance Unlocked</button>
           <button type="button" class="btn primary sm" style="font-weight:700" data-action="set-step" data-step="3">Proceed to Shopping List →</button>
         </div>
       </div>
