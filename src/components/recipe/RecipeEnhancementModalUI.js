@@ -8,13 +8,16 @@ import {
   generateEnhancementPlan, 
   buildEnhancedRecipePayload,
   cloneAndTraverseIngredients,
-  calculateBatchMacros
+  calculateBatchMacros,
+  classifyCulinaryLockDefault,
+  runPinAndFloatGoalSeek
 } from '../../services/RecipeEnhancementService.js';
 import { calculateMealFitScore } from '../../utils/fitScoreCalculator.js';
 import { solveOptimalRecipeProducts } from '../../services/RecipeProductSolver.js';
 import { matchesSearchQuery } from '../../utils/searchUtils.js';
 import { saveHouseholdSwapPreference } from '../../services/HouseholdRepository.js';
 import { getState } from '../../store/store.js';
+import { openMathProvenanceModal } from './MathProvenanceModal.js';
 
 const escapeHtml = (str) => String(str ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -25,6 +28,8 @@ const escapeAttr = (str) => escapeHtml(str).replace(/`/g, '&#96;');
 let currentPlan = null;
 let currentOnApply = null;
 let currentSelectedRouteId = null;
+let currentPinnedIndices = new Set();
+let currentPlanOptions = {};
 
 function ensureEnhancementModalDOM() {
   let wrap = document.getElementById('enhancement-modal-wrap');
@@ -70,6 +75,7 @@ export function buildLiveEnhancedRecipe(route, originalRecipe) {
   // Deep clone original ingredients
   const { ingredients } = cloneAndTraverseIngredients(orig, i => ({ ...i }));
   let workingIngredients = JSON.parse(JSON.stringify(ingredients));
+  workingIngredients.forEach((item, idx) => { item._idx = idx; });
 
   // Determine servings
   const yieldAdj = activeAdjs.find(a => a.type === 'yield');
@@ -137,6 +143,7 @@ export function buildLiveEnhancedRecipe(route, originalRecipe) {
       ...(orig.enhanced || {}),
       servings: serves,
       serves,
+      ingredientSections: [{ sectionTitle: 'Main Ingredients', ingredients: workingIngredients }],
       ingredients: workingIngredients
     }
   };
@@ -151,27 +158,37 @@ export function buildLiveEnhancedRecipe(route, originalRecipe) {
       })
     : null;
 
-  const fallbackMacros = calculateBatchMacros(workingIngredients, serves, { products, allIngredients: allIngs });
-  const macros = (solvedEnh?.macros?.perServing && solvedEnh.macros.perServing.calories > 0)
-    ? {
-        total: solvedEnh.macros.total || fallbackMacros.total,
-        perServing: {
-          calories: Math.round(solvedEnh.macros.perServing.calories),
-          protein: Math.round(solvedEnh.macros.perServing.protein * 10) / 10,
-          carbs: Math.round((solvedEnh.macros.perServing.carbs || 0) * 10) / 10,
-          fat: Math.round((solvedEnh.macros.perServing.fat || 0) * 10) / 10,
-          cal: Math.round(solvedEnh.macros.perServing.calories),
-          prot: Math.round(solvedEnh.macros.perServing.protein * 10) / 10
-        }
-      }
-    : fallbackMacros;
+  const hasSolved = Boolean(solvedEnh && solvedEnh.matchedCount > 0 && (solvedEnh.macros?.cal > 0 || solvedEnh.macros?.prot > 0));
+  const fallbackNoBank = (!hasSolved && (products.length === 0 || allIngs.length === 0))
+    ? calculateBatchMacros(workingIngredients, serves, { products, allIngredients: allIngs })
+    : null;
+  const solvedCal = hasSolved ? Number(solvedEnh.macros.cal) : Number(fallbackNoBank?.perServing?.calories ?? 0);
+  const solvedProt = hasSolved ? Number(solvedEnh.macros.prot) : Number(fallbackNoBank?.perServing?.protein ?? 0);
+  const solvedCarbs = hasSolved ? Number(solvedEnh.macros.carbs ?? 0) : Number(fallbackNoBank?.perServing?.carbs ?? 0);
+  const solvedFat = hasSolved ? Number(solvedEnh.macros.fat ?? 0) : Number(fallbackNoBank?.perServing?.fat ?? 0);
+  const macros = {
+    total: {
+      cal: Math.round(solvedCal * serves),
+      prot: Math.round(solvedProt * serves * 10) / 10,
+      carb: Math.round(solvedCarbs * serves * 10) / 10,
+      fat: Math.round(solvedFat * serves * 10) / 10
+    },
+    perServing: {
+      calories: Math.round(solvedCal),
+      protein: Math.round(solvedProt * 10) / 10,
+      carbs: Math.round(solvedCarbs * 10) / 10,
+      fat: Math.round(solvedFat * 10) / 10,
+      cal: Math.round(solvedCal),
+      prot: Math.round(solvedProt * 10) / 10
+    }
+  };
 
   // Build the enhanced recipe payload using canonical helper
   const livePayload = buildEnhancedRecipePayload(orig, workingIngredients, serves, activeAdjs, macros);
 
   // Calculate live fit score
-  const liveFit = calculateMealFitScore(livePayload, targetMeal, { variant: 'enhanced' });
-  const liveScore = Math.round(Number(liveFit?.score) || 0);
+  const liveFit = calculateMealFitScore(livePayload, targetMeal, { variant: 'enhanced', products, ingredients: allIngs, preferences: activePrefs });
+  const liveScore = Math.round(Number(liveFit?.score ?? solvedEnh?.score ?? 0));
 
   livePayload.fitScore = liveScore;
   livePayload._computedFitScore = liveScore;
@@ -187,8 +204,8 @@ export function buildLiveEnhancedRecipe(route, originalRecipe) {
         preferences: activePrefs
       })
     : null;
-  const origKcal = Math.round(Number(solvedOrig?.macros?.perServing?.calories || orig.macros?.calories || orig.calories || orig.nutrition?.cal || 0));
-  const origProt = Math.round(Number(solvedOrig?.macros?.perServing?.protein || orig.macros?.protein || orig.protein || orig.nutrition?.prot || 0) * 10) / 10;
+  const origKcal = Math.round(Number(solvedOrig?.macros?.cal ?? 0));
+  const origProt = Math.round(Number(solvedOrig?.macros?.prot ?? 0) * 10) / 10;
   const deltaKcalTotal = origKcal > 0 ? (macros.perServing.calories - origKcal) : activeAdjs.reduce((acc, a) => acc + (a.deltaKcal || 0) + (a.swapDeltaKcal || 0), 0);
   const deltaProtTotal = origProt > 0 ? Math.round((macros.perServing.protein - origProt) * 10) / 10 : Math.round(activeAdjs.reduce((acc, a) => acc + (a.deltaProt || 0) + (a.swapDeltaProt || 0), 0) * 10) / 10;
 
@@ -211,8 +228,16 @@ export function openEnhancementModal(recipe, { onApply, options = {} } = {}) {
   if (!recipe) return;
   const wrap = ensureEnhancementModalDOM();
   currentOnApply = onApply;
+  currentPlanOptions = options || {};
+  currentPinnedIndices = new Set();
+  const baseIngs = (Array.isArray(recipe.ingredients) && recipe.ingredients.length > 0)
+    ? recipe.ingredients
+    : (recipe.ingredientSections || []).flatMap(s => s.ingredients || []);
+  baseIngs.forEach((ing, idx) => {
+    if (classifyCulinaryLockDefault(ing) === 'pinned') currentPinnedIndices.add(idx);
+  });
 
-  const plan = generateEnhancementPlan(recipe, options);
+  const plan = generateEnhancementPlan(recipe, { ...options, pinnedIndices: currentPinnedIndices });
   if (!plan) {
     if (typeof window.showPlatePlanToast === 'function') {
       window.showPlatePlanToast('Could not calculate recipe adjustments.');
@@ -313,17 +338,17 @@ function renderEnhancementModalContent(wrap, plan) {
 
     let swapPickerHtml = '';
     if (Array.isArray(adj.swapCandidates) && adj.swapCandidates.length > 0) {
+      const selectedCand = adj.selectedSwap
+        || adj.swapCandidates.find(c => (c.productId || c.productName) === adj.selectedSwapProduct)
+        || null;
+      const displayVal = selectedCand ? selectedCand.label : '';
       swapPickerHtml = `
-        <div class="enh-inline-swap-row" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface2,#fbfaf8);border:1px solid var(--border,rgba(120,120,128,0.18));border-radius:8px;padding:6px 10px;">
+        <div class="enh-inline-swap-row" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface2,#fbfaf8);border:1px solid var(--border,rgba(120,120,128,0.18));border-radius:8px;padding:6px 10px;position:relative;">
           <span style="font-size:11px;font-weight:600;color:var(--text2,#78716c);white-space:nowrap;">🔄 Substitute:</span>
-          <select class="enh-swap-select" data-adj-id="${escapeHtml(adj.id)}" data-ing-name="${escapeHtml(adj.ingredientName || '')}" style="flex:1;min-width:0;padding:4px 6px;font-size:11.5px;font-weight:550;border-radius:6px;border:1px solid var(--border,#ccc);background:var(--surface,#fff);color:var(--text,#1c1917);outline:none;cursor:pointer;">
-            <option value="">Keep Original (${escapeHtml(adj.originalQty || adj.proposedQty || '')}${escapeHtml(adj.unit || '')})</option>
-            ${adj.swapCandidates.map(c => `
-              <option value="${escapeHtml(c.productId || c.productName)}" ${adj.selectedSwapProduct === (c.productId || c.productName) ? 'selected' : ''}>
-                ${escapeHtml(c.label)} [1:1 volume]
-              </option>
-            `).join('')}
-          </select>
+          <div style="flex:1;min-width:0;position:relative;">
+            <input type="text" class="enh-swap-search" data-adj-id="${escapeAttr(adj.id)}" data-ing-name="${escapeAttr(adj.ingredientName || '')}" value="${escapeAttr(displayVal)}" placeholder="Keep Original (${escapeAttr(adj.originalQty || adj.proposedQty || '')}${escapeAttr(adj.unit || '')}) — search swap..." autocomplete="off" style="width:100%;padding:4px 8px;font-size:11.5px;font-weight:550;border-radius:6px;border:1px solid var(--border,#ccc);background:var(--surface,#fff);color:var(--text,#1c1917);outline:none;box-sizing:border-box;" />
+            <div class="enh-swap-dropdown" data-adj-id="${escapeAttr(adj.id)}" style="display:none;position:absolute;top:100%;left:0;right:0;max-height:170px;overflow-y:auto;background:var(--surface,#fff);border:1px solid var(--border,#ddd);border-radius:6px;box-shadow:0 8px 20px rgba(0,0,0,0.18);z-index:1200;margin-top:2px;"></div>
+          </div>
         </div>
       `;
     }
@@ -472,18 +497,52 @@ function renderEnhancementModalContent(wrap, plan) {
         </div>
 
         <!-- Inset Grouped Adjustments List -->
-        <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text2, #78716c); margin-bottom: 8px; padding-left: 2px;">
-          Recommended Adjustments
+        <!-- Hybrid Workspace 3-Route Switcher + Clear All + Provenance -->
+        ${Array.isArray(plan.routes) && plan.routes.length > 1 ? `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+            ${plan.routes.map(rt => {
+              const isAct = (rt.id || rt.routeId) === (activeRoute.id || activeRoute.routeId);
+              return `<button type="button" class="enh-route-tab" data-route-id="${escapeAttr(rt.id || rt.routeId)}" style="flex:1;min-width:110px;padding:7px 10px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid ${isAct ? 'var(--action,#007aff)' : 'var(--border,#ccc)'};background:${isAct ? 'var(--action,#007aff)' : 'var(--surface,#fff)'};color:${isAct ? '#fff' : 'var(--text,#1c1917)'};">
+                ${escapeHtml(rt.badge || rt.name)} (${Math.round(rt.predictedScore || 0)}%)
+              </button>`;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        ${(activeRoute.routeId === 'route_goal_seek' || activeRoute.id === 'route_goal_seek') ? `
+          <div style="margin-bottom:12px;padding:10px 12px;border-radius:12px;background:var(--surface2,#fbfaf8);border:1px solid var(--border,rgba(120,120,128,0.2));">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text2,#78716c);margin-bottom:6px;">
+              🎯 Pin &amp; Float Culinary Locks (tap to lock/unlock &amp; re-solve)
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${origIngredients.map((ing, idx) => {
+                const isPinned = currentPinnedIndices.has(idx);
+                return `<button type="button" class="enh-pin-toggle-btn" data-ing-idx="${idx}" style="font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:999px;cursor:pointer;border:1px solid ${isPinned ? 'var(--border,#cbd5e1)' : 'var(--action,#007aff)'};background:${isPinned ? 'var(--surface,#fff)' : 'rgba(0,122,255,0.1)'};color:${isPinned ? 'var(--text2,#57534e)' : 'var(--action,#007aff)'};">
+                  ${isPinned ? '🔒' : '🔓'} ${escapeHtml(ing.name || 'Item')}
+                </button>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;padding-left:2px;">
+          <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text2, #78716c);">
+            Recommended Adjustments
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="btn-enh-provenance" style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:8px;border:1px solid var(--border,#ccc);background:var(--surface,#fff);color:var(--text2,#57534e);cursor:pointer;">🔍 Math Receipt</button>
+            <button type="button" id="btn-enh-clear-all" style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:8px;border:1px solid var(--border,#ccc);background:var(--surface,#fff);color:var(--text2,#57534e);cursor:pointer;">Clear All (Custom)</button>
+          </div>
         </div>
 
         <div id="enh-adj-list" style="
           border: 1px solid var(--border, rgba(120, 120, 128, 0.2));
           border-radius: 14px;
-          overflow: hidden;
+          overflow: visible;
           margin-bottom: 16px;
           background: var(--surface, #ffffff);
         ">
-          ${adjRowsHtml || '<div style="padding:16px;text-align:center;font-size:13px;color:var(--text2);">Recipe already meets 85%+ Fit Score targets!</div>'}
+          ${adjRowsHtml || '<div style="padding:16px;text-align:center;font-size:13px;color:var(--text2);">No auto-adjustments active — add custom swaps below or pick another route tab.</div>'}
         </div>
 
         <!-- Custom Free-Hand Ingredient Substitution & Swaps -->
@@ -493,11 +552,10 @@ function renderEnhancementModalContent(wrap, plan) {
           </div>
           <div style="background: var(--surface2, #fbfaf8); border: 1px solid var(--border, rgba(120, 120, 128, 0.2)); border-radius: 12px; padding: 12px;">
             <div style="display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
-              <div style="flex: 1; min-width: 140px;">
+              <div style="flex: 1; min-width: 140px; position: relative;">
                 <label style="display: block; font-size: 11px; font-weight: 600; color: var(--text2, #78716c); margin-bottom: 4px;">Ingredient to Substitute:</label>
-                <select id="enh-custom-source-ing" style="width: 100%; padding: 6px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border, #ccc); background: var(--surface, #fff); color: var(--text);">
-                  ${origIngredients.map(i => `<option value="${escapeAttr(i.name)}" data-qty="${i.qty || 1}" data-unit="${escapeAttr(i.unit || 'g')}">${escapeHtml(i.name)} (${i.qty || 1}${i.unit || 'g'})</option>`).join('')}
-                </select>
+                <input type="text" id="enh-custom-source-ing" value="${escapeAttr(origIngredients[0]?.name || '')}" data-qty="${escapeAttr(origIngredients[0]?.qty || 1)}" data-unit="${escapeAttr(origIngredients[0]?.unit || 'g')}" placeholder="Search recipe ingredient..." autocomplete="off" style="width: 100%; padding: 6px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border, #ccc); background: var(--surface, #fff); color: var(--text); box-sizing: border-box;" />
+                <div id="enh-custom-source-dropdown" style="display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 180px; overflow-y: auto; background: var(--surface, #fff); border: 1px solid var(--border, #ddd); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); z-index: 1100; margin-top: 2px;"></div>
               </div>
               <div style="flex: 1.5; min-width: 180px; position: relative;">
                 <label style="display: block; font-size: 11px; font-weight: 600; color: var(--text2, #78716c); margin-bottom: 4px;">Substitute With (Category, Root Item, or Sub-type):</label>
@@ -641,45 +699,147 @@ function renderEnhancementModalContent(wrap, plan) {
     };
   });
 
-  // Wire Inline Swap Selectors
-  const swapSelects = wrap.querySelectorAll('.enh-swap-select');
-  swapSelects.forEach(sel => {
-    sel.onchange = () => {
-      const adjId = sel.getAttribute('data-adj-id');
-      const targetAdj = (activeRoute.adjustments || []).find(a => a.id === adjId);
-      if (!targetAdj) return;
-      const selectedVal = sel.value;
-      if (selectedVal) {
-        const candidate = (targetAdj.swapCandidates || []).find(c => (c.productId || c.productName) === selectedVal);
-        if (candidate) {
-          targetAdj.selectedSwap = candidate;
-          targetAdj.selectedSwapProduct = selectedVal;
-          targetAdj.active = true;
-          targetAdj.postTaxonomy = {
-            category: candidate.category,
-            rootItem: candidate.rootItem,
-            subtype: candidate.subtype,
-            productName: candidate.productName
-          };
-        }
-      } else {
-        delete targetAdj.selectedSwap;
-        delete targetAdj.selectedSwapProduct;
-        delete targetAdj.postTaxonomy;
-        if (targetAdj.type === 'optional_swap') {
-          targetAdj.active = false;
-        }
-      }
-      const cb = wrap.querySelector(`.enh-adj-cb[data-adj-id="${adjId}"]`);
-      if (cb) cb.checked = targetAdj.active;
-      recomputeModalPredictedScore(wrap, activeRoute);
+  // Wire Live Math Provenance Receipt (inspects the live unsaved enhanced candidate)
+  const btnProv = wrap.querySelector('#btn-enh-provenance');
+  if (btnProv) {
+    btnProv.onclick = () => {
+      const liveData = buildLiveEnhancedRecipe(activeRoute, plan.originalRecipe);
+      const liveRecipe = {
+        ...plan.originalRecipe,
+        enhanced: liveData?.livePayload || activeRoute.enhancedRecipePayload || plan.enhancedRecipePayload
+      };
+      openMathProvenanceModal({
+        recipe: liveRecipe,
+        variant: 'enhanced',
+        mealType: activeRoute.targetMealType || plan.targetMealType || 'dinner'
+      });
+    };
+  }
+
+  // Wire Clear All (Custom Mode)
+  const btnClearAll = wrap.querySelector('#btn-enh-clear-all');
+  if (btnClearAll) {
+    btnClearAll.onclick = () => {
+      (activeRoute.adjustments || []).forEach(a => { a.active = false; });
+      renderEnhancementModalContent(wrap, plan);
+    };
+  }
+
+  // Wire Pin & Float Culinary Lock toggles (Goal-Seek tab)
+  wrap.querySelectorAll('.enh-pin-toggle-btn').forEach(btn => {
+    btn.onclick = () => {
+      const idx = parseInt(btn.getAttribute('data-ing-idx'), 10);
+      if (isNaN(idx)) return;
+      if (currentPinnedIndices.has(idx)) currentPinnedIndices.delete(idx);
+      else currentPinnedIndices.add(idx);
+      const storeState = getState() || {};
+      const gs = runPinAndFloatGoalSeek(plan.originalRecipe, {
+        pinnedIndices: currentPinnedIndices,
+        targetScore: 85,
+        targetMealType: activeRoute.targetMealType || plan.targetMealType || 'dinner',
+        products: storeState.products || [],
+        allIngredients: storeState.ingredients || storeState.rootItems || [],
+        options: { ...currentPlanOptions, preferences: storeState.preferences || storeState.userPrefs || {} }
+      });
+      const customAdjs = (activeRoute.adjustments || []).filter(a => a.isCustom);
+      activeRoute.adjustments = [...gs.adjustments, ...customAdjs];
+      activeRoute.predictedScore = gs.evalResult.score;
+      renderEnhancementModalContent(wrap, plan);
     };
   });
 
-  // Wire Custom Taxonomy Search Autocomplete (Category, Root Item, or Sub-type — never hardcoded productId)
+  // Wire Inline Searchable Swap Autocompletes (replaces native <select>)
+  wrap.querySelectorAll('.enh-swap-search').forEach(inp => {
+    const adjId = inp.getAttribute('data-adj-id');
+    const dd = wrap.querySelector(`.enh-swap-dropdown[data-adj-id="${adjId}"]`);
+    const targetAdj = (activeRoute.adjustments || []).find(a => a.id === adjId);
+    if (!dd || !targetAdj) return;
+
+    const renderSwapDd = (q = '') => {
+      const cands = (targetAdj.swapCandidates || []).filter(c => !q.trim() || matchesSearchQuery(`${c.label} ${c.productName || ''} ${c.rootItem || ''}`, q));
+      dd.innerHTML = `
+        <div class="enh-swap-opt" data-val="" style="padding:7px 10px;font-size:11.5px;cursor:pointer;border-bottom:1px solid var(--border,#eee);color:var(--text2,#666);">
+          Keep Original (${escapeHtml(targetAdj.originalQty || targetAdj.proposedQty || '')}${escapeHtml(targetAdj.unit || '')})
+        </div>
+        ${cands.map((c, idx) => `
+          <div class="enh-swap-opt" data-cidx="${idx}" style="padding:7px 10px;font-size:11.5px;cursor:pointer;border-bottom:1px solid var(--border,#eee);color:var(--text,#1c1917);font-weight:550;">
+            ${escapeHtml(c.label)} <span style="opacity:0.65;">[1:1]</span>
+          </div>
+        `).join('')}
+      `;
+      dd.style.display = 'block';
+      dd.querySelectorAll('.enh-swap-opt').forEach(opt => {
+        opt.onmousedown = (e) => {
+          e.preventDefault();
+          const cIdxStr = opt.getAttribute('data-cidx');
+          if (cIdxStr === null || cIdxStr === '') {
+            delete targetAdj.selectedSwap;
+            delete targetAdj.selectedSwapProduct;
+            delete targetAdj.postTaxonomy;
+            if (targetAdj.type === 'optional_swap') targetAdj.active = false;
+            inp.value = '';
+          } else {
+            const candidate = cands[parseInt(cIdxStr, 10)];
+            if (candidate) {
+              targetAdj.selectedSwap = candidate;
+              targetAdj.selectedSwapProduct = candidate.productId || candidate.productName;
+              targetAdj.swapTo = candidate.productName || candidate.rootItem || targetAdj.swapTo;
+              targetAdj.active = true;
+              targetAdj.postTaxonomy = {
+                ingredientId: candidate.ingredientId || null,
+                subtypeId: candidate.subtypeId || null,
+                categoryId: candidate.categoryId || null,
+                category: candidate.category,
+                rootItem: candidate.rootItem,
+                subtype: candidate.subtype
+              };
+              inp.value = candidate.label;
+            }
+          }
+          dd.style.display = 'none';
+          const cb = wrap.querySelector(`.enh-adj-cb[data-adj-id="${adjId}"]`);
+          if (cb) cb.checked = targetAdj.active;
+          recomputeModalPredictedScore(wrap, activeRoute);
+        };
+      });
+    };
+    inp.onfocus = () => renderSwapDd(inp.value);
+    inp.oninput = () => renderSwapDd(inp.value);
+    inp.onblur = () => setTimeout(() => { dd.style.display = 'none'; }, 150);
+  });
+
+  // Wire Custom Source Ingredient Searchable Autocomplete (replaces native <select>)
   const customSearchInput = wrap.querySelector('#enh-custom-search-product');
   const customDropdown = wrap.querySelector('#enh-custom-product-dropdown');
-  const sourceIngSelect = wrap.querySelector('#enh-custom-source-ing');
+  const sourceIngInput = wrap.querySelector('#enh-custom-source-ing');
+  const sourceIngDropdown = wrap.querySelector('#enh-custom-source-dropdown');
+
+  if (sourceIngInput && sourceIngDropdown) {
+    const renderSourceDd = (q = '') => {
+      const matched = origIngredients.filter(i => !q.trim() || matchesSearchQuery(i.name || '', q));
+      sourceIngDropdown.innerHTML = matched.map((i, idx) => `
+        <div class="enh-src-opt" data-idx="${idx}" style="padding:7px 10px;font-size:12px;cursor:pointer;border-bottom:1px solid var(--border,#eee);color:var(--text,#1c1917);">
+          <strong>${escapeHtml(i.name)}</strong> <span style="font-size:11px;color:var(--text2,#666);">(${escapeHtml(i.qty || 1)}${escapeHtml(i.unit || 'g')})</span>
+        </div>
+      `).join('');
+      sourceIngDropdown.style.display = matched.length ? 'block' : 'none';
+      sourceIngDropdown.querySelectorAll('.enh-src-opt').forEach(opt => {
+        opt.onmousedown = (e) => {
+          e.preventDefault();
+          const chosen = matched[parseInt(opt.getAttribute('data-idx'), 10)];
+          if (chosen) {
+            sourceIngInput.value = chosen.name || '';
+            sourceIngInput.setAttribute('data-qty', String(chosen.qty || 1));
+            sourceIngInput.setAttribute('data-unit', String(chosen.unit || 'g'));
+          }
+          sourceIngDropdown.style.display = 'none';
+        };
+      });
+    };
+    sourceIngInput.onfocus = () => renderSourceDd(sourceIngInput.value);
+    sourceIngInput.oninput = () => renderSourceDd(sourceIngInput.value);
+    sourceIngInput.onblur = () => setTimeout(() => { sourceIngDropdown.style.display = 'none'; }, 150);
+  }
 
   if (customSearchInput && customDropdown) {
     const storeState = getState() || {};
@@ -780,10 +940,9 @@ function renderEnhancementModalContent(wrap, plan) {
           const entry = taxonomyEntries.find(e => e.key === taxKey);
           if (!entry) return;
 
-          const selectedOption = sourceIngSelect?.selectedOptions?.[0];
-          const sourceName = sourceIngSelect?.value || 'Ingredient';
-          const sourceQty = Number(selectedOption?.getAttribute('data-qty')) || 100;
-          const sourceUnit = selectedOption?.getAttribute('data-unit') || 'g';
+          const sourceName = sourceIngInput?.value?.trim() || origIngredients[0]?.name || 'Ingredient';
+          const sourceQty = Number(sourceIngInput?.getAttribute('data-qty')) || 100;
+          const sourceUnit = sourceIngInput?.getAttribute('data-unit') || 'g';
 
           const newAdj = {
             id: `custom_swap_${Date.now()}`,

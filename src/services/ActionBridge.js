@@ -202,6 +202,20 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
+  if (normalizedAction === 'open-math-provenance') {
+    const recipeId = ds.recipeId || target.getAttribute('data-recipe-id') || '';
+    const variant = ds.variant || target.getAttribute('data-variant') || 'original';
+    const mealType = ds.mealType || target.getAttribute('data-meal-type') || 'all';
+    const activeProfile = ds.activeProfile || target.getAttribute('data-active-profile') || 'everyone';
+    const dayKey = ds.dayKey || target.getAttribute('data-day-key') || '';
+    const instanceId = ds.instanceId || target.getAttribute('data-instance-id') || '';
+    const slotKey = ds.slot || target.getAttribute('data-slot') || '';
+    import('../components/recipe/MathProvenanceModal.js').then(m => m.openMathProvenanceModal({
+      recipeId, variant, mealType, activeProfile, dayKey, instanceId, slotKey
+    }));
+    return true;
+  }
+
   if (normalizedAction === 'open-planner-view') {
     showView('planner');
     return true;

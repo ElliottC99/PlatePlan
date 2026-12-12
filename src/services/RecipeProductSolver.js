@@ -14,6 +14,7 @@ import {
 } from './NutritionService.js';
 import { resolveSwapWeightOrVolume } from './UnitConversionService.js';
 import { compareProductsByStrategy } from './PantryHierarchyService.js';
+import { toGrams } from './UnitConversionService.js';
 import { cleanIngredientPhraseForAlias, stemIngredientName } from './RecipeIngredientParser.js';
 import {
   DEFAULT_SPLITS,
@@ -793,7 +794,10 @@ function solveForSingleMealType(recipe, variant, ingredients, lineKeys, index, c
       nutritionLineCount,
       unresolvedMajorCount,
       mealType: ctx.mealType,
-      usedCombo: false
+      usedCombo: false,
+      ingredients,
+      lineKeys,
+      serves
     });
   }
 
@@ -998,7 +1002,10 @@ function solveForSingleMealType(recipe, variant, ingredients, lineKeys, index, c
     nutritionLineCount,
     unresolvedMajorCount,
     mealType: ctx.mealType,
-    usedCombo: passesChurnGate && winner.departures > 0
+    usedCombo: passesChurnGate && winner.departures > 0,
+    ingredients,
+    lineKeys,
+    serves
   });
 }
 
@@ -1012,10 +1019,14 @@ function buildSolverOutput({
   nutritionLineCount,
   unresolvedMajorCount,
   mealType,
-  usedCombo
+  usedCombo,
+  ingredients = [],
+  lineKeys = [],
+  serves = 1
 }) {
   const selections = new Map(fixedSelections);
   const departures = [];
+  const departureByKey = new Map();
 
   for (let i = 0; i < lineEntries.length; i++) {
     const entry = lineEntries[i];
@@ -1023,7 +1034,7 @@ function buildSolverOutput({
     if (!opt || !opt.product) continue;
     selections.set(entry.lineKey, opt.product);
     if (!opt.isBaseline && entry.baseline) {
-      departures.push({
+      const dep = {
         lineKey: entry.lineKey,
         ingredientName: entry.line.name || entry.line.raw || entry.lineKey,
         baselineProductId: entry.baseline.id,
@@ -1031,8 +1042,83 @@ function buildSolverOutput({
         chosenProductId: opt.product.id,
         chosenProductName: opt.product.name,
         recipeFitLift: winner.finalScore - baselineResult.finalScore
-      });
+      };
+      departures.push(dep);
+      departureByKey.set(entry.lineKey, dep);
     }
+  }
+
+  let totalCarbs = 0;
+  let totalFat = 0;
+  const lineTrace = [];
+  const safeServes = Math.max(1, Number(serves) || 1);
+
+  for (let i = 0; i < ingredients.length; i++) {
+    const line = ingredients[i];
+    const lineKey = lineKeys[i];
+    if (!line || line.excludeNutrition) continue;
+    const chosenProd = selections.get(lineKey) || null;
+    const qty = Number(line.qty ?? line.quantity ?? line.amount ?? 1) || 1;
+    const unit = line.unit || 'g';
+    const nutOpts = {
+      isCloveCount: Boolean(line.isCloveCount || /\bcloves?\b/i.test(line.raw || ''))
+    };
+
+    if (!chosenProd) {
+      lineTrace.push({
+        lineKey,
+        index: i,
+        ingredientName: line.name || line.raw || lineKey,
+        ingredientId: line.ingredientId || null,
+        subtypeId: line.subtypeId || line.subTypeId || null,
+        qty,
+        unit,
+        grams: 0,
+        chosenProductId: null,
+        chosenProductName: null,
+        kcal: 0,
+        prot: 0,
+        carbs: 0,
+        fat: 0,
+        isChurnGateSwitch: false,
+        missingReason: line.ingredientId ? 'no_product_in_pantry' : 'unmapped_ingredient'
+      });
+      continue;
+    }
+
+    const nut = calculateItemNutrition(chosenProd, qty, unit, nutOpts);
+    const lineKcal = (nut.kcal ?? nut.cal ?? 0) / safeServes;
+    const lineProt = (nut.protein ?? nut.prot ?? 0) / safeServes;
+    const lineCarbs = (nut.carbs ?? nut.carb ?? 0) / safeServes;
+    const lineFat = (nut.fat ?? 0) / safeServes;
+    totalCarbs += lineCarbs;
+    totalFat += lineFat;
+
+    const unitLower = String(unit).toLowerCase();
+    const resolvedItemW = resolveProductItemWeight(chosenProd) || 0;
+    const computedGrams = toGrams(qty, unit, line.name || line.raw || '', resolvedItemW);
+    const needsItemWeight = (unitLower === 'qty' || unitLower === '' || unitLower === 'each' || unitLower === 'unit')
+      && !(resolvedItemW > 0)
+      && !(lineKcal > 0 || lineProt > 0);
+
+    lineTrace.push({
+      lineKey,
+      index: i,
+      ingredientName: line.name || line.raw || lineKey,
+      ingredientId: line.ingredientId || chosenProd.ingredientId || null,
+      subtypeId: line.subtypeId || line.subTypeId || chosenProd.subTypeId || chosenProd.subtypeId || null,
+      qty,
+      unit,
+      grams: Math.round((computedGrams || 0) * 10) / 10,
+      chosenProductId: chosenProd.id,
+      chosenProductName: chosenProd.name,
+      kcal: Math.round(lineKcal),
+      prot: Math.round(lineProt * 10) / 10,
+      carbs: Math.round(lineCarbs * 10) / 10,
+      fat: Math.round(lineFat * 10) / 10,
+      isChurnGateSwitch: departureByKey.has(lineKey),
+      missingReason: needsItemWeight ? 'missing_item_weight' : null
+    });
   }
 
   return {
@@ -1045,7 +1131,9 @@ function buildSolverOutput({
     usedCombo,
     macros: {
       cal: Math.round(winner.cal),
-      prot: Math.round(winner.prot * 10) / 10
+      prot: Math.round(winner.prot * 10) / 10,
+      carbs: Math.round(totalCarbs * 10) / 10,
+      fat: Math.round(totalFat * 10) / 10
     },
     baselineMacros: {
       cal: Math.round(baselineResult.cal),
@@ -1054,6 +1142,7 @@ function buildSolverOutput({
     selections,
     baselineSelections,
     departures,
+    lineTrace,
     matchedCount,
     nutritionLineCount,
     unresolvedMajorCount,

@@ -52,7 +52,7 @@ export function renderRecipeCardShell({
               </svg>
             </button>
           </div>
-          ${enhancedFitHtml}
+          <div data-action="open-math-provenance" data-recipe-id="${rId}" data-variant="enhanced" style="cursor:pointer;" title="Tap to inspect Math Provenance">${enhancedFitHtml}</div>
           ${enhancedChangesHtml}
         </div>
         <div class="enhanced-actions">
@@ -76,7 +76,7 @@ export function renderRecipeCardShell({
             </button>
           </div>
           <div class="recipe-card-meta">${meta}</div>
-          ${originalFitHtml}
+          <div data-action="open-math-provenance" data-recipe-id="${rId}" data-variant="original" style="cursor:pointer;" title="Tap to inspect Math Provenance">${originalFitHtml}</div>
         </div>
         <div class="recipe-card-actions">
           <button class="btn sm btn-primary primary mobile-primary" data-action="view-recipe" data-recipe-id="${rId}" data-variant="original">View</button>
