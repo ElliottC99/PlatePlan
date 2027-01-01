@@ -611,17 +611,20 @@ function isBetterCombo(a, b, isShared) {
 
 function buildRecipeFingerprint(recipe, variant, ingredients, serves) {
   const id = String(recipe?.id || recipe?.name || recipe?.title || 'anon');
-  let qtySum = 0;
   let token = '';
   for (let i = 0; i < ingredients.length; i++) {
     const ing = ingredients[i];
-    if (!ing || ing.excludeNutrition) continue;
-    qtySum += Number(ing.qty ?? ing.quantity ?? ing.amount ?? 1) || 0;
-    if (i === 0 || i === ingredients.length - 1 || i % 3 === 0) {
-      token += `|${ing.subtypeId || ing.ingredientId || ing.categoryId || ing.productId || ing.name || ''}:${ing.unit || ''}`;
+    if (!ing) {
+      token += '|_';
+      continue;
     }
+    const q = Math.round((Number(ing.qty ?? ing.quantity ?? ing.amount ?? 1) || 0) * 100);
+    const ex = ing.excludeNutrition ? '1' : '0';
+    const w = ing.waterMl ? `w${ing.waterMl}` : '';
+    const cl = ing.isCloveCount ? 'c' : '';
+    token += `|${ing.ingredientId || ''}/${ing.subtypeId || ''}/${ing.categoryId || ''}/${ing.productId || ''}:${q}${ing.unit || ''}${w}${cl}${ex}`;
   }
-  return `${id}::${variant}::s${serves}::n${ingredients.length}::q${Math.round(qtySum * 100)}${token}`;
+  return `${id}::${variant}::s${serves}::n${ingredients.length}${token}`;
 }
 
 function solveForSingleMealType(recipe, variant, ingredients, lineKeys, index, ctx, { criterion, productOverrides }) {
@@ -1196,10 +1199,13 @@ export function solveOptimalRecipeProducts(recipe, context = {}) {
   let memoKey = null;
   if (!hasOverrides) {
     const fp = buildRecipeFingerprint(r, variant, ingredients, serves);
+    const eligibleSig = (rawMealType === 'all' || rawMealType === 'any' || !rawMealType)
+      ? getEligibleMealTypesLocal(r).join(',')
+      : rawMealType;
     const paramsSig = context.fitScoreParams
       ? `${context.fitScoreParams.calorieWeightPct ?? ''}_${context.fitScoreParams.calMinOptPct ?? ''}_${context.fitScoreParams.calMaxOptPct ?? ''}_${context.fitScoreParams.protMinOptPct ?? ''}_${context.fitScoreParams.protMaxOptPct ?? ''}`
       : '';
-    memoKey = `${fp}::${rawMealType}::${activeProfile}::${criterion}::${paramsSig}::c${catalogEpoch}::p${prefsEpoch}::n${products.length}::i${pantryIngredients.length}`;
+    memoKey = `${fp}::${rawMealType}::${eligibleSig}::${activeProfile}::${criterion}::${paramsSig}::c${catalogEpoch}::p${prefsEpoch}::n${products.length}::i${pantryIngredients.length}`;
     const hit = solverMemoCache.get(memoKey);
     if (hit) return hit;
   }

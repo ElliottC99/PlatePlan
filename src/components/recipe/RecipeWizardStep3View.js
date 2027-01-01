@@ -116,13 +116,13 @@ export function renderMacroBreakdownCrossbar(recipe, variant = 'original', optio
       <div class="recipe-modal-crossbar-compact" style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px;">
         <div style="display: flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; background: var(--surface, #fff); border: 1px solid var(--border, #e7e5e4);">
           <span style="font-weight:700;">👤 E (${eSharePct}%):</span>
-          <span>🔥 <strong>${eKcal}</strong> ${renderMacroBadge('kcal', kcalDiffE)}</span>
-          <span>💪 <strong>${eProt}g</strong> ${renderMacroBadge('prot', protDiffE)}</span>
+          <span>🔥 <strong>${eKcal}</strong><span style="color:var(--text2,#64748b);">/${eMealTargetKcal}</span> ${renderMacroBadge('kcal', kcalDiffE)}</span>
+          <span>💪 <strong>${eProt}g</strong><span style="color:var(--text2,#64748b);">/${eMealTargetProt}g</span> ${renderMacroBadge('prot', protDiffE)}</span>
         </div>
         <div style="display: flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; background: var(--surface, #fff); border: 1px solid var(--border, #e7e5e4);">
           <span style="font-weight:700;">👤 C (${cSharePct}%):</span>
-          <span>🔥 <strong>${cKcal}</strong> ${renderMacroBadge('kcal', kcalDiffC)}</span>
-          <span>💪 <strong>${cProt}g</strong> ${renderMacroBadge('prot', protDiffC)}</span>
+          <span>🔥 <strong>${cKcal}</strong><span style="color:var(--text2,#64748b);">/${cMealTargetKcal}</span> ${renderMacroBadge('kcal', kcalDiffC)}</span>
+          <span>💪 <strong>${cProt}g</strong><span style="color:var(--text2,#64748b);">/${cMealTargetProt}g</span> ${renderMacroBadge('prot', protDiffC)}</span>
         </div>
       </div>
     `;
@@ -139,14 +139,14 @@ export function renderMacroBreakdownCrossbar(recipe, variant = 'original', optio
       <div class="recipe-modal-crossbar-macros" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--surface, #fff); border: 1px solid var(--border, #e7e5e4); font-size: 11.5px;">
           <span style="font-weight:700;">👤 Elliott (${eSharePct}%):</span>
-          <span>🔥 <strong>${eKcal} kcal</strong> ${renderMacroBadge('kcal', kcalDiffE)}</span>
-          <span>💪 <strong>${eProt}g</strong> ${renderMacroBadge('prot', protDiffE)}</span>
+          <span>🔥 <strong>${eKcal}</strong><span style="color:var(--text2,#64748b);">/${eMealTargetKcal} kcal</span> ${renderMacroBadge('kcal', kcalDiffE)}</span>
+          <span>💪 <strong>${eProt}g</strong><span style="color:var(--text2,#64748b);">/${eMealTargetProt}g</span> ${renderMacroBadge('prot', protDiffE)}</span>
         </div>
 
         <div style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--surface, #fff); border: 1px solid var(--border, #e7e5e4); font-size: 11.5px;">
           <span style="font-weight:700;">👤 Chloe (${cSharePct}%):</span>
-          <span>🔥 <strong>${cKcal} kcal</strong> ${renderMacroBadge('kcal', kcalDiffC)}</span>
-          <span>💪 <strong>${cProt}g</strong> ${renderMacroBadge('prot', protDiffC)}</span>
+          <span>🔥 <strong>${cKcal}</strong><span style="color:var(--text2,#64748b);">/${cMealTargetKcal} kcal</span> ${renderMacroBadge('kcal', kcalDiffC)}</span>
+          <span>💪 <strong>${cProt}g</strong><span style="color:var(--text2,#64748b);">/${cMealTargetProt}g</span> ${renderMacroBadge('prot', protDiffC)}</span>
         </div>
       </div>
     </div>
@@ -188,7 +188,7 @@ export function renderState3Review() {
         </span>
         ${isEnhancedTab ? '<span class="badge" style="background:var(--badge-green-bg);color:var(--badge-green-text);font-weight:700;">✨ Enhanced Variant</span>' : ''}
       </div>
-      <div id="wiz-step3-fit-badge-container" style="display: flex; align-items: center;">
+      <div id="wiz-step3-fit-badge-container" data-action="open-wizard-math-provenance" title="Tap to inspect Math Provenance (exact ingredients, products & targets)" style="display: flex; align-items: center; cursor: pointer;">
         ${fitTagHtml}
       </div>
     </div>
