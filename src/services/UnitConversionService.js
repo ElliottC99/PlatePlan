@@ -44,6 +44,8 @@ const ML_PER_UNIT = {
   l: 1000, litre: 1000, litres: 1000, liter: 1000, liters: 1000,
   tsp: 5, teaspoon: 5, teaspoons: 5,
   tbsp: 15, tablespoon: 15, tablespoons: 15,
+  glug: 15, glugs: 15, slug: 15, slugs: 15,
+  squeeze: 5, squeezes: 5,
   cup: 240, cups: 240,
   'fl oz': 29.57, 'fl. oz': 29.57, 'fl. oz.': 29.57, 'fluid oz': 29.57, floz: 29.57
 };
@@ -57,6 +59,8 @@ const METRIC_VOLUME_UNITS = new Set([
 const ESTIMATED_GRAMS_PER_UNIT = {
   pinch: 0.5, pinches: 0.5, dash: 0.5, dashes: 0.5,
   drizzle: 5, drizzles: 5, splash: 5, splashes: 5,
+  dollop: 30, dollops: 30,
+  knob: 15, knobs: 15,
   sprig: 2, sprigs: 2,
   leaf: 1, leaves: 1,
   'small handful': 10, 'small handfuls': 10,
@@ -66,7 +70,9 @@ const ESTIMATED_GRAMS_PER_UNIT = {
   'big handful': 30, 'big handfuls': 30,
   bunch: 20, bunches: 20,
   'small bunch': 15, 'small bunches': 15,
-  'large bunch': 30, 'large bunches': 30
+  'large bunch': 30, 'large bunches': 30,
+  'generous bunch': 30, 'generous bunches': 30,
+  'big bunch': 30, 'big bunches': 30
 };
 
 // Count units with a fixed weight each, used by toGrams even when the item has its own weight.
