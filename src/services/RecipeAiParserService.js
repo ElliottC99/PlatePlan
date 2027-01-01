@@ -6,7 +6,7 @@
  */
 
 import { getState } from '../store/store.js';
-import { toTitleCase, parseIngredientString, matchIngredientTaxonomy } from './RecipeIngredientParser.js';
+import { toTitleCase, parseIngredientString, detectZestedCitrus, normalizeBritishEnglishIngredient, matchIngredientTaxonomy } from './RecipeIngredientParser.js';
 import { convertToStrictUnit } from './UnitConversionService.js';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
@@ -115,6 +115,14 @@ function normalizeGeminiRecipeOutput(data, ingredientsBank = [], sourceHint = ''
   const ingredientSections = [];
   const flatIngredients = [];
 
+  const allRawLines = rawSections.flatMap(sec =>
+    (Array.isArray(sec?.ingredients) ? sec.ingredients : [])
+      .filter(Boolean)
+      .map(item => String(item.raw || `${item.qty || ''} ${item.unit || ''} ${item.name || ''}`).trim())
+      .filter(Boolean)
+  );
+  const zestedCitrus = detectZestedCitrus(allRawLines);
+
   for (const sec of rawSections) {
     const sectionTitle = String(sec?.sectionTitle || 'Main Ingredients').trim() || 'Main Ingredients';
     const rawItems = Array.isArray(sec?.ingredients) ? sec.ingredients : [];
@@ -127,15 +135,15 @@ function normalizeGeminiRecipeOutput(data, ingredientsBank = [], sourceHint = ''
 
       // Run PlatePlan's canonical parser first so units stay strictly g/ml/qty (never raw tbsp/clove/cup)
       const syntheticLine = `${item.qty || ''} ${item.unit || ''} ${item.name || ''}`.trim();
-      const baseParsed = parseIngredientString(rawLine) || parseIngredientString(syntheticLine) || {
+      const baseParsed = parseIngredientString(rawLine, { zestedCitrus }) || parseIngredientString(syntheticLine, { zestedCitrus }) || {
         raw: rawLine,
         name: String(item.name || rawLine).trim(),
         qty: Number(item.qty) || 1,
         unit: 'qty'
       };
 
-      if (item.name && String(item.name).trim()) {
-        baseParsed.name = String(item.name).trim();
+      if (!baseParsed.isCitrusHandled && item.name && String(item.name).trim()) {
+        baseParsed.name = toTitleCase(normalizeBritishEnglishIngredient(String(item.name).trim()));
       }
       // Enforce strict canonical unit (g, ml, or qty) so Step 2 dropdowns never silently corrupt tbsp/clove/cup to g
       const strict = convertToStrictUnit(baseParsed.qty, baseParsed.unit, baseParsed.name);
@@ -173,6 +181,8 @@ function normalizeGeminiRecipeOutput(data, ingredientsBank = [], sourceHint = ''
 
   const servesNum = parseInt(data.servings, 10);
 
+  const mealSuitability = normalizeMealSuitability(data.mealSuitability);
+  const mealTypes = mealSuitability.map(t => String(t).toLowerCase());
   return {
     title: toTitleCase(String(data.title || 'Imported Recipe').trim()),
     servings: Number.isFinite(servesNum) && servesNum > 0 ? servesNum : null,
@@ -183,7 +193,9 @@ function normalizeGeminiRecipeOutput(data, ingredientsBank = [], sourceHint = ''
     sourceBook,
     sourcePage,
     notes: String(data.notes || '').trim(),
-    mealSuitability: normalizeMealSuitability(data.mealSuitability),
+    mealSuitability,
+    types: mealTypes,
+    mealType: mealTypes[0] || 'dinner',
     ingredientSections: ingredientSections.length > 0
       ? ingredientSections
       : [{ sectionTitle: 'Main Ingredients', ingredients: [] }],

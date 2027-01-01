@@ -60,7 +60,7 @@ export function renderMacroBreakdownCrossbar(recipe, variant = 'original', optio
         type: recipe.enhanced.type || recipe.type || recipe.mealType
       }
     : recipe;
-  const targetMealType = options.mealType || activeRec.mealSuitability?.[0] || activeRec.types?.[0] || activeRec.type || 'dinner';
+  const targetMealType = options.mealType || 'all';
 
   // 1. Calculate Universal Fit Score & Dynamic Macros directly via calculateMealFitScore with portionScaled: true
   const fitResult = typeof calculateMealFitScore === 'function' ? calculateMealFitScore(activeRec, targetMealType, {
@@ -101,6 +101,15 @@ export function renderMacroBreakdownCrossbar(recipe, variant = 'original', optio
   };
 
   const servesCount = activeRec.servings || activeRec.serves || recipe.servings || recipe.serves || 2;
+  const resolvedMealLabel = fitResult?.mealType
+    ? (String(fitResult.mealType).charAt(0).toUpperCase() + String(fitResult.mealType).slice(1))
+    : '';
+  const multiTypes = Array.isArray(activeRec.mealSuitability) && activeRec.mealSuitability.length > 1
+    ? activeRec.mealSuitability
+    : (Array.isArray(activeRec.types) && activeRec.types.length > 1 ? activeRec.types : []);
+  const bestMealBadge = (multiTypes.length > 1 && resolvedMealLabel)
+    ? `<span style="font-size: 11px; font-weight: 700; color: var(--primary, #4f46e5);">· Best: ${escapeHtml(resolvedMealLabel)}</span>`
+    : '';
 
   if (isCompact) {
     return `
@@ -123,6 +132,7 @@ export function renderMacroBreakdownCrossbar(recipe, variant = 'original', optio
     <div class="recipe-modal-crossbar" style="width: 100%; background: var(--surface2, #f5f4ee); border: 1px solid var(--border, #e5e5e5); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px;">
       <div style="display:flex; align-items:center; gap:6px;">
         <span style="font-size: 12px; font-weight: 700; color: var(--text);">Dual-Profile Per-Portion Split</span>
+        ${bestMealBadge}
         <span style="font-size: 11px; color: var(--text2);">(${servesCount} servings)</span>
       </div>
 
@@ -162,8 +172,7 @@ export function renderState3Review() {
         servings: recipe.servings || recipe.serves || recipe.enhanced.servings || recipe.enhanced.serves || 4
       }
     : recipe;
-  const targetMealType = displayRecipe.mealSuitability?.[0] || displayRecipe.types?.[0] || displayRecipe.type || 'dinner';
-  const fitTagHtml = typeof renderFitScoreBadge === 'function' ? renderFitScoreBadge(displayRecipe, targetMealType, {
+  const fitTagHtml = typeof renderFitScoreBadge === 'function' ? renderFitScoreBadge(displayRecipe, 'all', {
     variant: currentVariant,
     showLabel: true
   }) : '';
@@ -186,7 +195,7 @@ export function renderState3Review() {
   `;
 
   const saveBtnText = getSaveButtonLabel(recipe);
-  const macroCrossbarHtml = `<div id="wiz-step3-macro-crossbar-container">${renderMacroBreakdownCrossbar(recipe, currentVariant, { mealType: targetMealType })}</div>`;
+  const macroCrossbarHtml = `<div id="wiz-step3-macro-crossbar-container">${renderMacroBreakdownCrossbar(recipe, currentVariant, { mealType: 'all' })}</div>`;
 
   let sectionsReviewHtml = '';
   const activeSections = displayRecipe.ingredientSections || [{ sectionTitle: 'Main Ingredients', ingredients: displayRecipe.ingredients || [] }];

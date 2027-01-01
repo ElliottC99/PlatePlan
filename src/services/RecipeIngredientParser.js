@@ -183,6 +183,144 @@ export function normalizeUnit(rawUnit) {
  * culinary measurements (e.g., "1 tsp salt", "1/2 tsp black pepper") and culinary peppers/blends
  * (e.g., "bell pepper", "garlic salt").
  */
+export const CITRUS_JUICE_YIELD_ML = {
+  lemon: 45,
+  lime: 30,
+  orange: 75,
+  grapefruit: 120
+};
+
+const CITRUS_NAME_PATTERN = /\b(lemons?|limes?|oranges?|grapefruits?)\b/i;
+
+function normalizeCitrusKey(word) {
+  return String(word || '').toLowerCase().replace(/s$/, '');
+}
+
+/**
+ * Scans an array of raw recipe ingredient lines and returns a Set of lowercase citrus keys
+ * ('lemon', 'lime', 'orange', 'grapefruit') whose zest/peel/rind is used anywhere in the recipe.
+ */
+export function detectZestedCitrus(rawLines = []) {
+  const zested = new Set();
+  if (!Array.isArray(rawLines)) return zested;
+  for (const line of rawLines) {
+    const s = String(line || '').toLowerCase();
+    if (!/\b(?:zest|zested|peel|rind)\b/.test(s)) continue;
+    const matches = s.match(/\b(lemons?|limes?|oranges?|grapefruits?)\b/gi);
+    if (matches) {
+      matches.forEach(m => zested.add(normalizeCitrusKey(m)));
+    }
+  }
+  return zested;
+}
+
+const NUM_TOKEN = '(?:\\d+(?:\\s+\\d+\\/\\d+|\\.\\d+)?|\\d+\\/\\d+)';
+const METRIC_UNIT_TOKEN = '(?:kg|kilograms?|kilos?|g|grams?|ml|mls?|millilit(?:er|re)s?|l|lit(?:er|re)s?)';
+const IMPERIAL_UNIT_TOKEN = '(?:fl\\.?\\s*oz|fluid\\s+ounces?|oz|ounces?|lbs?|pounds?|cups?|pints?|pt)';
+
+/**
+ * Strips dual metric/imperial slash or parenthetical counterparts (in either order),
+ * always keeping the preferred metric quantity and unit.
+ * Examples:
+ *   "5g/1/8oz fresh coriander" -> "5g fresh coriander"
+ *   "1/8oz/5g fresh coriander" -> "5g fresh coriander"
+ *   "100ml/3 1/2fl oz coconut milk" -> "100ml coconut milk"
+ *   "7oz (200g) cheddar" -> "200g cheddar"
+ */
+export function stripDualMetricImperialUnits(text) {
+  if (!text || typeof text !== 'string') return '';
+  let out = text;
+  // Metric / Imperial -> Metric
+  out = out.replace(
+    new RegExp(`\\b(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\/\\s*${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\b`, 'gi'),
+    '$1'
+  );
+  // Imperial / Metric -> Metric
+  out = out.replace(
+    new RegExp(`\\b${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\s*\\/\\s*(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\b`, 'gi'),
+    '$1'
+  );
+  // Metric (Imperial) -> Metric
+  out = out.replace(
+    new RegExp(`\\b(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\s*\\)`, 'gi'),
+    '$1'
+  );
+  // Imperial (Metric) -> Metric
+  out = out.replace(
+    new RegExp(`\\b${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\)`, 'gi'),
+    '$1'
+  );
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+const UK_SLASH_SYNONYM_PAIRS = [
+  ['coriander', 'cilantro'],
+  ['courgettes', 'zucchinis'],
+  ['courgette', 'zucchini'],
+  ['aubergines', 'eggplants'],
+  ['aubergine', 'eggplant'],
+  ['rocket', 'arugula'],
+  ['spring onions', 'scallions'],
+  ['spring onion', 'scallion'],
+  ['spring onions', 'green onions'],
+  ['spring onion', 'green onion'],
+  ['prawns', 'shrimp'],
+  ['king prawns', 'shrimp'],
+  ['mangetout', 'snow peas'],
+  ['swede', 'rutabaga'],
+  ['cornflour', 'cornstarch'],
+  ['caster sugar', 'superfine sugar'],
+  ['icing sugar', 'powdered sugar'],
+  ['icing sugar', 'confectioners sugar'],
+  ['double cream', 'heavy cream'],
+  ['single cream', 'light cream'],
+  ['bicarbonate of soda', 'baking soda'],
+  ['plain flour', 'all-purpose flour'],
+  ['plain flour', 'all purpose flour'],
+  ['wholemeal flour', 'whole wheat flour'],
+  ['chillies', 'chiles'],
+  ['chilli', 'chile'],
+  ['chilli', 'chili']
+];
+
+const STANDALONE_US_TO_UK = [
+  [/\bcilantro\b/gi, 'coriander'],
+  [/\bzucchinis\b/gi, 'courgettes'],
+  [/\bzucchini\b/gi, 'courgette'],
+  [/\beggplants\b/gi, 'aubergines'],
+  [/\beggplant\b/gi, 'aubergine'],
+  [/\barugula\b/gi, 'rocket'],
+  [/\bscallions\b/gi, 'spring onions'],
+  [/\bscallion\b/gi, 'spring onion'],
+  [/\bcornstarch\b/gi, 'cornflour'],
+  [/\brutabaga\b/gi, 'swede'],
+  [/\bsuperfine sugar\b/gi, 'caster sugar'],
+  [/\bconfectioners'? sugar\b/gi, 'icing sugar'],
+  [/\bpowdered sugar\b/gi, 'icing sugar'],
+  [/\bheavy whipping cream\b/gi, 'double cream'],
+  [/\bheavy cream\b/gi, 'double cream'],
+  [/\bbaking soda\b/gi, 'bicarbonate of soda'],
+  [/\ball[- ]purpose flour\b/gi, 'plain flour']
+];
+
+/**
+ * Resolves US/UK slash pairs (in either order) and standalone US culinary names
+ * into British English (e.g. "fresh coriander/cilantro" -> "fresh coriander").
+ */
+export function normalizeBritishEnglishIngredient(name) {
+  if (!name || typeof name !== 'string') return '';
+  let out = name;
+  for (const [uk, us] of UK_SLASH_SYNONYM_PAIRS) {
+    const ukEsc = uk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const usEsc = us.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\b(?:${ukEsc}\\s*\\/\\s*${usEsc}|${usEsc}\\s*\\/\\s*${ukEsc})\\b`, 'gi'), uk);
+  }
+  for (const [pattern, uk] of STANDALONE_US_TO_UK) {
+    out = out.replace(pattern, uk);
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 function isImpliedSaltOrPepperLine(rawStr) {
   if (!rawStr || typeof rawStr !== 'string') return false;
   let text = rawStr.replace(/^[\s•●◦▪▫▫️▪️\-\*]+/, '').trim();
@@ -192,10 +330,10 @@ function isImpliedSaltOrPepperLine(rawStr) {
   const explicitUnitRegex = /^(?:\d+(?:\s+\d+\/\d+|\.\d+)?|\d+\/\d+|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|a|an|one|two|three|four|five|half)\s*(?:[xX×]\s*\d+(?:\.\d+)?\s*)?(?:(?:heaped|heaping|level|generous|scant|rounded)\s+)?(?:g|grams?|kg|kilograms?|mg|oz|ounces?|lbs?|pounds?|tsp|teaspoons?|tbsp|tablespoons?|tbl|tbs|tb|cups?|ml|millilit(?:er|re)s?|l|lit(?:er|re)s?)\b/i;
   if (explicitUnitRegex.test(text)) return false;
 
-  // Strip optional parenthetical qualifiers and loose pinch/dash prefixes
+  // Strip optional parenthetical qualifiers and stacked informal pinch/dash prefixes (e.g. "A good pinch of sea salt")
   text = text
     .replace(/\((?:optional|to\s+taste|for\s+seasoning|for\s+serving|to\s+serve)\)/gi, ' ')
-    .replace(/^(?:(?:\d+|a|an|one|two|good|generous|small|big|large)\s+)?(?:(?:pinch|pinches|dash|dashes|sprinkle|sprinkles|twist|twists|grind|grinds|crack|cracks)\s+(?:of\s+)?|little\s+|some\s+)/i, '')
+    .replace(/^(?:(?:\d+|a|an|one|two|good|generous|small|big|large|tiny|heaped|little|fresh)\s+)*(?:(?:pinch|pinches|dash|dashes|sprinkle|sprinkles|twist|twists|grind|grinds|grinding|crack|cracks|scattering|handful)\s+(?:of\s+)?|little\s+|some\s+)/i, '')
     .replace(/\b(?:to\s+taste|for\s+seasoning|for\s+serving|to\s+serve|optional|as\s+needed|if\s+needed)\b/gi, ' ')
     .replace(/[&+/]/g, ' and ')
     .replace(/[,.;:!?*()]/g, ' ')
@@ -211,7 +349,7 @@ function isImpliedSaltOrPepperLine(rawStr) {
  * Parses raw ingredient string into structured quantity, unit, name, and notes,
  * then converts strictly into 'g', 'ml', or 'qty' via UnitConversionService.
  */
-export function parseIngredientString(rawStr) {
+export function parseIngredientString(rawStr, options = {}) {
   if (!rawStr || typeof rawStr !== 'string') return null;
   const s = rawStr.trim();
   const unbulleted = s.replace(/^[\s*\-–—~•●◦▪▫▫️▪️+\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u, '');
@@ -228,6 +366,71 @@ export function parseIngredientString(rawStr) {
       clean = clean.replace(new RegExp(uf, 'g'), UNICODE_FRACTIONS[uf]);
     }
   });
+
+  // Strip dual metric/imperial counterparts (both orders), always preferring metric g/ml
+  clean = stripDualMetricImperialUnits(clean);
+
+  // 0c. Zest-aware citrus juice conversion (e.g. "Juice of half of lemon" -> 23ml Lemon Juice when lemon zest isn't used)
+  const zestedCitrus = options?.zestedCitrus instanceof Set ? options.zestedCitrus : new Set();
+  const zestAndJuiceMatch = clean.match(
+    /^(?:finely\s+grated\s+|grated\s+)?(?:zest\s*(?:&|and)\s*juice|juice\s*(?:&|and)\s*zest)\s+of\s+(?:(a|an|one|two|three|four|five|half|quarter|\d+(?:\s+\d+\/\d+|\.\d+)?|\d+\/\d+)\s+)?(?:(?:of\s+|a\s+|an\s+|the\s+)*)(?:(?:large|medium|small|unwaxed|fresh|juicy|organic|ripe)\s+)*(lemons?|limes?|oranges?|grapefruits?)\b(.*)$/i
+  );
+  if (zestAndJuiceMatch) {
+    const rawQty = zestAndJuiceMatch[1] || '1';
+    const parsedQty = rawQty.toLowerCase() === 'quarter' ? 0.25 : (parseQuantity(rawQty).qty || 1);
+    const citrusKey = normalizeCitrusKey(zestAndJuiceMatch[2]);
+    const tailServing = extractServingQualifier((zestAndJuiceMatch[3] || '').trim());
+    const cleanTailName = (tailServing.name || '').replace(/^[,;\s]+/, '').trim();
+    return {
+      raw: s,
+      qty: parsedQty,
+      unit: 'qty',
+      isEstimated: false,
+      isInvalidQtyUnit: false,
+      isCitrusHandled: true,
+      name: toTitleCase(citrusKey),
+      notes: [cleanTailName, 'zest and juice', tailServing.isToServe ? 'to serve' : ''].filter(Boolean).join(', '),
+      isToServe: tailServing.isToServe
+    };
+  }
+
+  const citrusJuiceMatch = clean.match(
+    /^(?:freshly\s+squeezed\s+|fresh\s+)?juice\s+(?:of|from)\s+(?:(a|an|one|two|three|four|five|half|quarter|\d+(?:\s+\d+\/\d+|\.\d+)?|\d+\/\d+)\s+)?(?:(?:of\s+|a\s+|an\s+|the\s+)*)(?:(?:large|medium|small|unwaxed|fresh|juicy|organic|ripe)\s+)*(lemons?|limes?|oranges?|grapefruits?)\b(.*)$/i
+  );
+  if (citrusJuiceMatch) {
+    const rawQty = citrusJuiceMatch[1] || '1';
+    const parsedQty = rawQty.toLowerCase() === 'quarter' ? 0.25 : (parseQuantity(rawQty).qty || 1);
+    const citrusKey = normalizeCitrusKey(citrusJuiceMatch[2]);
+    const tailServing = extractServingQualifier((citrusJuiceMatch[3] || '').trim());
+    const cleanTailName = (tailServing.name || '').replace(/^[,;\s]+/, '').trim();
+    if (zestedCitrus.has(citrusKey)) {
+      return {
+        raw: s,
+        qty: parsedQty,
+        unit: 'qty',
+        isEstimated: false,
+        isInvalidQtyUnit: false,
+        isCitrusHandled: true,
+        name: toTitleCase(citrusKey),
+        notes: [cleanTailName, 'juice', tailServing.isToServe ? 'to serve' : ''].filter(Boolean).join(', '),
+        isToServe: tailServing.isToServe
+      };
+    }
+    const yieldPerFruit = CITRUS_JUICE_YIELD_ML[citrusKey] || 45;
+    const mlQty = Math.max(1, Math.round(parsedQty * yieldPerFruit));
+    return {
+      raw: s,
+      qty: mlQty,
+      unit: 'ml',
+      isEstimated: true,
+      isInvalidQtyUnit: false,
+      isCitrusHandled: true,
+      isCitrusJuiceConverted: true,
+      name: toTitleCase(`${citrusKey} juice`),
+      notes: [cleanTailName, tailServing.isToServe ? 'to serve' : ''].filter(Boolean).join(', '),
+      isToServe: tailServing.isToServe
+    };
+  }
 
   // 0. Compound stock cube + liquid patterns (e.g., "1 stock cube + 400ml water", "0.5 stock cube in 200ml boiling water", "1 chicken stock cube dissolved in 500ml water")
   const compoundStockMatch = clean.match(
@@ -343,19 +546,23 @@ export function parseIngredientString(rawStr) {
     }
   }
 
-  // 1. Loose measures without leading numbers e.g. "small handful of basil", "handful of parsley", "pinch of black pepper", "drizzle of olive oil"
-  const looseMatch = clean.match(/^(?:a\s+)?((?:(?:small|large|generous|big)\s+)?(?:handful|handfuls|bunch|bunches)|pinch|pinches|drizzle|drizzles|dash|dashes|splash|splashes)\s+(?:of\s+)?(.*)/i);
+  // 1. Loose measures without leading numbers e.g. "small handful of basil", "good pinch of chilli flakes", "drizzle of olive oil"
+  const looseMatch = clean.match(/^(?:a\s+)?((?:(?:small|large|generous|big|good)\s+)?(?:handful|handfuls|bunch|bunches)|(?:(?:small|large|generous|big|good)\s+)?(?:pinch|pinches|drizzle|drizzles|dash|dashes|splash|splashes))\s+(?:of\s+)?(.*)/i);
   if (looseMatch) {
-    const u = looseMatch[1].toLowerCase();
+    const rawLooseUnit = looseMatch[1].toLowerCase().trim();
+    const u = /^(?:small|large|generous|big|good)\s+(?:pinch|pinches|drizzle|drizzles|dash|dashes|splash|splashes)$/i.test(rawLooseUnit)
+      ? rawLooseUnit.split(/\s+/).pop()
+      : rawLooseUnit.replace(/^good\s+(handful|handfuls|bunch|bunches)$/i, 'generous $1');
     const rawName = looseMatch[2].trim();
     const servingInfo = extractServingQualifier(rawName);
-    const normalised = convertToStrictUnit(1, u, servingInfo.name);
+    const ukName = normalizeBritishEnglishIngredient(servingInfo.name);
+    const normalised = convertToStrictUnit(1, u, ukName);
     return {
       raw: s,
       qty: normalised.qty,
       unit: normalised.unit,
       isEstimated: normalised.isEstimated,
-      name: toTitleCase(servingInfo.name),
+      name: toTitleCase(ukName),
       notes: servingInfo.notes,
       isToServe: servingInfo.isToServe
     };
@@ -494,6 +701,7 @@ export function parseIngredientString(rawStr) {
 
   cleanedName = cleanedName.replace(/\*+/g, '').trim();
   cleanedName = cleanedName.replace(/^(?:a|an)\s+/i, '').trim();
+  cleanedName = normalizeBritishEnglishIngredient(cleanedName);
 
   if (/^(?:(vegetable|chicken|beef|fish|lamb|vegan|mushroom|onion)\s+)?stock\s*cubes?$/i.test(cleanedName)) {
     const typeMatch = cleanedName.match(/^(vegetable|chicken|beef|fish|lamb|vegan|mushroom|onion)\b/i);
@@ -556,6 +764,9 @@ export function cleanIngredientPhraseForAlias(rawOrItem) {
       str = str.replace(new RegExp(uf, 'g'), UNICODE_FRACTIONS[uf]);
     }
   });
+
+  // Strip dual metric/imperial slash units and normalize US/UK spellings before alias cleanup
+  str = normalizeBritishEnglishIngredient(stripDualMetricImperialUnits(str));
 
   // Strip parenthetical qualifiers and comma-trailing preparation notes
   let cleaned = str
@@ -649,15 +860,18 @@ export function matchIngredientTaxonomy(parsedItem, existingIngredients = null) 
     }
   }
 
+  // Pass 2a: Exact normalized root-item name wins over any sub-type (eliminates array-order shadowing)
   for (const ing of ingredients) {
     if (!ing) continue;
-    const ingName = (ing.name || '').trim();
-    const normIng = normalizeTaxonomyName(ingName), stemmedIng = stemIngredientName(ingName);
-
+    const normIng = normalizeTaxonomyName((ing.name || '').trim());
     if (normIng && normParsed === normIng) {
       return { ...parsedItem, ingredientId: ing.id, subtypeId: null, matchedName: ing.name, matchedCategory: ing.category || 'General', isNewTaxonomyItem: false };
     }
+  }
 
+  // Pass 2b: Exact normalized sub-type name (preserves distinct or plural sub-types like "Lemons" under "Lemon")
+  for (const ing of ingredients) {
+    if (!ing) continue;
     const subtypes = Array.isArray(ing.subtypes) ? ing.subtypes : [];
     for (const sub of subtypes) {
       const normSub = normalizeTaxonomyName(sub.name);
@@ -665,6 +879,23 @@ export function matchIngredientTaxonomy(parsedItem, existingIngredients = null) 
         return { ...parsedItem, ingredientId: ing.id, subtypeId: sub.id || sub.name, matchedName: `${sub.name} (${ing.name})`, matchedCategory: ing.category || 'General', isNewTaxonomyItem: false };
       }
     }
+  }
+
+  // Precompute all root-item names/stems so any sub-type sharing a name with any root item yields to the root item
+  const allRootNormNames = new Set();
+  const allRootStemNames = new Set();
+  for (const ing of ingredients) {
+    if (!ing) continue;
+    const n = normalizeTaxonomyName((ing.name || '').trim());
+    const st = stemIngredientName((ing.name || '').trim());
+    if (n) allRootNormNames.add(n);
+    if (st) allRootStemNames.add(st);
+  }
+
+  for (const ing of ingredients) {
+    if (!ing) continue;
+    const ingName = (ing.name || '').trim();
+    const normIng = normalizeTaxonomyName(ingName), stemmedIng = stemIngredientName(ingName);
 
     (Array.isArray(ing.aliases) ? ing.aliases : []).forEach(al => {
       const mType = matchesAliasCandidate(al);
@@ -675,10 +906,13 @@ export function matchIngredientTaxonomy(parsedItem, existingIngredients = null) 
       }
     });
 
+    const subtypes = Array.isArray(ing.subtypes) ? ing.subtypes : [];
     for (const sub of subtypes) {
       const normSub = normalizeTaxonomyName(sub.name), stemmedSub = stemIngredientName(sub.name);
-      if (stemmedSub && (stemmedParsed === stemmedSub || normParsed === stemmedSub) && bestScore < 90) {
-        bestScore = 90; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
+      const isSameAsRoot = Boolean((normSub && allRootNormNames.has(normSub)) || (stemmedSub && allRootStemNames.has(stemmedSub)));
+      const subStemScore = isSameAsRoot ? 87 : 90;
+      if (stemmedSub && (stemmedParsed === stemmedSub || normParsed === stemmedSub) && bestScore < subStemScore) {
+        bestScore = subStemScore; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
       }
       (Array.isArray(sub.aliases) ? sub.aliases : []).forEach(sal => {
         const mType = matchesAliasCandidate(sal);
@@ -695,11 +929,13 @@ export function matchIngredientTaxonomy(parsedItem, existingIngredients = null) 
     }
 
     for (const sub of subtypes) {
-      const normSub = normalizeTaxonomyName(sub.name);
+      const normSub = normalizeTaxonomyName(sub.name), stemmedSub = stemIngredientName(sub.name);
+      const isSameAsRoot = Boolean((normSub && allRootNormNames.has(normSub)) || (stemmedSub && allRootStemNames.has(stemmedSub)));
+      const subBaseScore = isSameAsRoot ? 69 : 75;
       if (normSub.length >= 3) {
         const regex = new RegExp('(^|\\s)' + normSub.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + '(?:s|es)?(\\s|$)', 'i');
-        if ((regex.test(normParsed) || regex.test(stemmedParsed)) && (75 + normSub.length > bestScore)) {
-          bestScore = 75 + normSub.length; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
+        if ((regex.test(normParsed) || regex.test(stemmedParsed)) && (subBaseScore + normSub.length > bestScore)) {
+          bestScore = subBaseScore + normSub.length; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
         }
       }
     }

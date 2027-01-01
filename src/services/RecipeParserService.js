@@ -4,13 +4,74 @@
  * Collapsed Ingredient Unpacking & Method Step Splitting.
  */
 
-import { toTitleCase, parseIngredientString, matchIngredientTaxonomy } from './RecipeIngredientParser.js';
+import { toTitleCase, parseIngredientString, matchIngredientTaxonomy, detectZestedCitrus } from './RecipeIngredientParser.js';
 import { combineVerboseMethodSteps } from '../utils/stringUtils.js';
 
 const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const isMethodHeader = l => /^(?:#+\s*)?(?:Method\s+Instructions|Method|Instructions|Steps|Preparation):?/i.test(l.trim());
 const isIngredientsHeader = l => /^(?:#+\s*)?(?:main\s+)?ingredients?:?/i.test(l.trim());
+
+const isCalloutHeader = (l) =>
+  /^(?:[\*\-•●◦▪▫▫️▪️]\s*)?(?:Make\s+it\s+[A-Za-z][A-Za-z\s-]{0,25}|Cooking\s+Hacks?|Chef'?s?\s+Tips?|Cook'?s?\s+Tips?|Kitchen\s+Tips?|Top\s+Tips?|Tips?|Recipe\s+Notes?|Notes?|Serving\s+Suggestions?|Storage|Variations?|Swaps?|Substitutions?)\s*:/i.test(String(l || '').trim());
+
+const isMethodStepStart = (l) =>
+  /^(?:step\s*\d+[\.\):]?|\d+[\.\)]\s+)/i.test(String(l || '').trim());
+
+function extractMethodCalloutNotes(rawMethodText) {
+  if (!rawMethodText || typeof rawMethodText !== 'string') {
+    return { cleanedMethodText: rawMethodText || '', extractedNotes: '' };
+  }
+  // Pre-split inline Notes:/Tips: callouts that appear after sentence punctuation (never after step numbers like "1.")
+  const normalized = rawMethodText
+    .replace(/\r\n/g, '\n')
+    .replace(/([^\d][.!?])\s+(?=(?:[\*\-•]\s*)?(?:Recipe\s+)?Notes?\s*:|(?:Chef'?s?|Cook'?s?|Kitchen|Top)\s+Tips?\s*:|Tips?\s*:|Serving\s+Suggestions?\s*:|Storage\s*:)/gi, '$1\n');
+
+  const lines = normalized.split('\n');
+  const keptMethodLines = [];
+  const capturedNoteLines = [];
+  let inCallout = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (inCallout) capturedNoteLines.push('');
+      else keptMethodLines.push('');
+      continue;
+    }
+
+    // Drop trailing social noise while inside a callout
+    if (inCallout && (/^(?:#[a-z0-9_]+\s*)+$/i.test(trimmed) || /^(?:enjoy!|bon\s+app[eé]tit!)$/i.test(trimmed))) {
+      continue;
+    }
+
+    if (inCallout) {
+      if (isMethodStepStart(trimmed)) {
+        inCallout = false;
+        keptMethodLines.push(rawLine);
+      } else {
+        capturedNoteLines.push(trimmed);
+      }
+      continue;
+    }
+
+    if (isCalloutHeader(trimmed)) {
+      inCallout = true;
+      if (capturedNoteLines.length > 0 && capturedNoteLines[capturedNoteLines.length - 1] !== '') {
+        capturedNoteLines.push('');
+      }
+      capturedNoteLines.push(trimmed);
+      continue;
+    }
+
+    keptMethodLines.push(rawLine);
+  }
+
+  return {
+    cleanedMethodText: keptMethodLines.join('\n').trim(),
+    extractedNotes: capturedNoteLines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  };
+}
 
 const isExplicitRecipeHeader = l => {
   const t = l.trim();
@@ -608,8 +669,6 @@ export function parseSingleRecipeText(block, ingredientsBank = []) {
 
   if (rawIngText) {
     // Separate non-ingredient callout/tip blocks and in-ingredients "Serves N" lines before unpacking
-    const isCalloutHeader = (l) =>
-      /^(?:Make\s+it\s+[A-Za-z][A-Za-z\s-]{0,25}|Cooking\s+Hacks?|Chef'?s?\s+Tips?|Cook'?s?\s+Tips?|Kitchen\s+Tips?|Top\s+Tips?|Tips?|Recipe\s+Notes?|Notes?|Serving\s+Suggestions?|Storage|Variations?|Swaps?|Substitutions?)\s*:/i.test(l);
     const isStrictQtyUnitIng = (l) =>
       /^(?:[\*\-•●◦▪▫▫️▪️]\s*)?(?:\d+(?:\s+\d+\/\d+|\.\d+)?|\d+\/\d+|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])\s*(?:[xX×]\s*\d+(?:\.\d+)?\s*)?(?:g|kg|ml|l|tbsp|tablespoons?|tsp|teaspoons?|cups?|oz|lbs?|cloves?|cans?|tins?|packs?|packets?|pinch(?:es)?|slices?|handfuls?|bunches?|stalks?)\b/i.test(l);
     const isExplicitIngSection = (l) =>
@@ -677,6 +736,8 @@ export function parseSingleRecipeText(block, ingredientsBank = []) {
         ingLines.push(line);
       }
 
+      const zestedCitrus = detectZestedCitrus(ingLines);
+
       ingLines.forEach(line => {
         if (/^(?:Makes|Serves|Yield|Servings|Total\s+Servings)\b/i.test(line)) {
           const srvMatch = line.match(/\d+/);
@@ -690,7 +751,7 @@ export function parseSingleRecipeText(block, ingredientsBank = []) {
           if (!sectionsMap[currentSectionTitle]) sectionsMap[currentSectionTitle] = [];
           return;
         }
-        parseIngredientLine(line, currentSectionTitle, sectionsMap, ingredientsBank);
+        parseIngredientLine(line, currentSectionTitle, sectionsMap, ingredientsBank, { zestedCitrus });
       });
     }
   }
@@ -703,7 +764,12 @@ export function parseSingleRecipeText(block, ingredientsBank = []) {
     ingredientSections.push({ sectionTitle: 'Main Ingredients', ingredients: [] });
   }
 
-  const rawSteps = unpackCollapsedSteps(rawMethodText);
+  const { cleanedMethodText, extractedNotes: methodNotes } = extractMethodCalloutNotes(rawMethodText);
+  if (methodNotes) {
+    notes = notes ? `${notes}\n\n${methodNotes}` : methodNotes;
+  }
+
+  const rawSteps = unpackCollapsedSteps(cleanedMethodText);
   const methodSteps = combineVerboseMethodSteps(
     rawSteps.map(s => s.replace(/^\d+[\.\)]\s*/, '').trim()).filter(Boolean),
     { triggerThreshold: 10, targetMax: 7 }
@@ -833,7 +899,7 @@ function parseDurationMinutes(line, fallback = 15) {
   return fallback;
 }
 
-function parseIngredientLine(line, currentSectionTitle, sectionsMap, ingredientsBank) {
+function parseIngredientLine(line, currentSectionTitle, sectionsMap, ingredientsBank, parseOptions = {}) {
   if (!line || /^[:\-\*•\s]+$/.test(line.trim())) return;
   if (!sectionsMap[currentSectionTitle]) sectionsMap[currentSectionTitle] = [];
 
@@ -854,7 +920,7 @@ function parseIngredientLine(line, currentSectionTitle, sectionsMap, ingredients
       .replace(/###PAREN_(\d+)###/g, (_, i) => parens[Number(i)])
       .trim();
     if (!unmasked || /^[:\-\*•\s]+$/.test(unmasked)) return;
-    const parsed = parseIngredientString(unmasked);
+    const parsed = parseIngredientString(unmasked, parseOptions);
     if (parsed) {
       const matched = matchIngredientTaxonomy(parsed, ingredientsBank);
       if (matched) {

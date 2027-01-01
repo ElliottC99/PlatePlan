@@ -26,6 +26,7 @@ let previewState = {
   currentTab: 'original',
   servingMode: 'both',
   mealType: 'all',
+  resolvedMealType: null,
   targetServes: 2,
   singleServes: 1,
   cookModeActive: false,
@@ -281,7 +282,7 @@ function computeRecipeScaleMultiplier(activeR, mode, targetServes = 2, singleSer
 
     const resolvedMealType = (previewState.mealType && previewState.mealType !== 'all')
       ? previewState.mealType
-      : (activeR.types?.[0] || activeR.type || 'dinner');
+      : (previewState.resolvedMealType || activeR.types?.[0] || activeR.type || 'dinner');
     const mealType = String(resolvedMealType).toLowerCase();
     const eSplits = typeof resolveMealSplitPercentages === 'function' ? resolveMealSplitPercentages(userPrefs, 'elliott').calories : { breakfast: 25, lunch: 30, snacking: 10, dinner: 35 };
     const cSplits = typeof resolveMealSplitPercentages === 'function' ? resolveMealSplitPercentages(userPrefs, 'chloe').calories : { breakfast: 25, lunch: 30, snacking: 10, dinner: 35 };
@@ -439,6 +440,7 @@ export function renderRecipePreview() {
     ...(planOverrides ? { productOverrides: planOverrides } : {})
   }) : null;
   const mealType = fitResult?.mealType || types[0] || 'dinner';
+  previewState.resolvedMealType = mealType;
 
   // Multiplier for ingredients
   const scaleMultiplier = computeRecipeScaleMultiplier(activeR, previewState.servingMode, previewState.targetServes, previewState.singleServes);
@@ -684,6 +686,7 @@ export function openRecipePreview(recipeId, instanceOrTab = 'original', variantA
   previewState.currentTab = resolvedVariant;
   previewState.servingMode = resolvedServingMode;
   previewState.mealType = mealTypeOverride || 'all';
+  previewState.resolvedMealType = null;
   previewState.targetServes = (Number.isFinite(parsedOverrideServes) && parsedOverrideServes > 0)
     ? parsedOverrideServes
     : (Number(found.serves ?? 2) || 2);

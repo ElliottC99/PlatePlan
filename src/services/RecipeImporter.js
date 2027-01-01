@@ -11,6 +11,7 @@ import {
   parseQuantity,
   normalizeUnit,
   parseIngredientString,
+  detectZestedCitrus,
   stemIngredientName,
   cleanIngredientPhraseForAlias,
   matchIngredientTaxonomy
@@ -30,6 +31,7 @@ export {
   parseQuantity,
   normalizeUnit,
   parseIngredientString,
+  detectZestedCitrus,
   stemIngredientName,
   cleanIngredientPhraseForAlias,
   matchIngredientTaxonomy,
@@ -176,8 +178,9 @@ function extractRecipeFromMicrodataOrDom(html, sourceUrl = '', ingredientsBank =
     }
 
     if (rawIngredients.length > 0) {
+      const zestedCitrus = detectZestedCitrus(rawIngredients);
       const parsedIngredients = rawIngredients.map(s => {
-        const parsed = parseIngredientString(s);
+        const parsed = parseIngredientString(s, { zestedCitrus });
         return parsed ? matchIngredientTaxonomy(parsed, ingredientsBank) : null;
       }).filter(Boolean);
 
@@ -229,8 +232,9 @@ function extractRecipeFromMicrodataOrDom(html, sourceUrl = '', ingredientsBank =
     }
     const titleMatch = str.match(pat.title) || str.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
     const title = titleMatch ? toTitleCase(stripTagsToText(titleMatch[1])) : 'Imported Recipe';
+    const zestedCitrus = detectZestedCitrus(rawIngredients);
     const parsedIngredients = rawIngredients.map(s => {
-      const parsed = parseIngredientString(s);
+      const parsed = parseIngredientString(s, { zestedCitrus });
       return parsed ? matchIngredientTaxonomy(parsed, ingredientsBank) : null;
     }).filter(Boolean);
 
@@ -303,8 +307,10 @@ export function extractRecipeFromHtml(html, sourceUrl = '', ingredientsBank = []
     const cookTime = parseIsoDuration(recipeData.cookTime);
 
     const rawIngredients = Array.isArray(recipeData.recipeIngredient) ? recipeData.recipeIngredient : [];
-    const parsedIngredients = rawIngredients.map(ingStr => {
-      const parsed = parseIngredientString(decodeBasicHtmlEntities(ingStr));
+    const decodedIngredients = rawIngredients.map(decodeBasicHtmlEntities);
+    const zestedCitrus = detectZestedCitrus(decodedIngredients);
+    const parsedIngredients = decodedIngredients.map(ingStr => {
+      const parsed = parseIngredientString(ingStr, { zestedCitrus });
       return parsed ? matchIngredientTaxonomy(parsed, ingredientsBank) : null;
     }).filter(Boolean);
 
