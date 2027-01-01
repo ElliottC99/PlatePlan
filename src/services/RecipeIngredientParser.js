@@ -215,41 +215,86 @@ export function detectZestedCitrus(rawLines = []) {
 }
 
 const NUM_TOKEN = '(?:\\d+(?:\\s+\\d+\\/\\d+|\\.\\d+)?|\\d+\\/\\d+)';
+const NUM_RANGE_TOKEN = `${NUM_TOKEN}(?:\\s*[-–—]\\s*${NUM_TOKEN})?`;
 const METRIC_UNIT_TOKEN = '(?:kg|kilograms?|kilos?|g|grams?|ml|mls?|millilit(?:er|re)s?|l|lit(?:er|re)s?)';
-const IMPERIAL_UNIT_TOKEN = '(?:fl\\.?\\s*oz|fluid\\s+ounces?|oz|ounces?|lbs?|pounds?|cups?|pints?|pt)';
+const SECONDARY_UNIT_TOKEN = '(?:fl\\.?\\s*oz|fluid\\s+ounces?|oz|ounces?|lbs?|pounds?|cups?|pints?|pt|tbsp|tablespoons?|tbl|tbs|tb|tsp|teaspoons?)';
+const CONTAINER_NOUN_PATTERN = '(?:blocks?|packs?|packets?|packages?|tins?|cans?|jars?|pots?|tubs?|pouch(?:es)?|sachets?|cartons?|bottles?|bags?|box(?:es)?|bars?|loaves|loaf|rolls?)';
 
 /**
- * Strips dual metric/imperial slash or parenthetical counterparts (in either order),
+ * Extracts the best metric weight/volume (g, kg, ml, l) from a parenthetical string.
+ * Prefers explicitly labelled drained weight (e.g. "400g, 240g drained" -> 240g).
+ */
+function extractMetricFromParenthetical(parenText) {
+  if (!parenText || typeof parenText !== 'string') return null;
+  const cleaned = parenText.replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
+  const isTotal = /\b(?:total|in\s+total|altogether|combined)\b/i.test(cleaned);
+  const isEach = /\b(?:each|per\s+\w+)\b/i.test(cleaned);
+
+  // Prefer explicit drained weight when present (do not span across commas, semicolons, or slashes)
+  const drainedMatch =
+    cleaned.match(/(\d+(?:\.\d+)?)\s*(kg|g|grams?|ml|mls?|l)\b[^,;\/)]*\bdrained\b/i) ||
+    cleaned.match(/\bdrained(?:\s+weight)?\s*[:\s]*(\d+(?:\.\d+)?)\s*(kg|g|grams?|ml|mls?|l)\b/i);
+  if (drainedMatch) {
+    return {
+      value: parseFloat(drainedMatch[1]),
+      unit: drainedMatch[2].toLowerCase().startsWith('k') ? 'kg'
+        : (drainedMatch[2].toLowerCase().startsWith('g') ? 'g'
+          : (drainedMatch[2].toLowerCase().startsWith('m') ? 'ml' : 'l')),
+      isTotal,
+      isEach,
+      isDrained: true
+    };
+  }
+
+  const metricMatch = cleaned.match(/\b(\d+(?:\.\d+)?)\s*(kg|kilograms?|kilos?|g|grams?|ml|mls?|millilit(?:er|re)s?|l|lit(?:er|re)s?)\b/i);
+  if (!metricMatch) return null;
+  const rawU = metricMatch[2].toLowerCase();
+  const unit = rawU.startsWith('k') ? 'kg'
+    : (rawU.startsWith('g') ? 'g'
+      : (rawU.startsWith('m') ? 'ml' : 'l'));
+  return {
+    value: parseFloat(metricMatch[1]),
+    unit,
+    isTotal,
+    isEach,
+    isDrained: false
+  };
+}
+
+/**
+ * Strips dual or chained metric/imperial/spoon slash or parenthetical counterparts (in any order),
  * always keeping the preferred metric quantity and unit.
  * Examples:
  *   "5g/1/8oz fresh coriander" -> "5g fresh coriander"
- *   "1/8oz/5g fresh coriander" -> "5g fresh coriander"
- *   "100ml/3 1/2fl oz coconut milk" -> "100ml coconut milk"
- *   "7oz (200g) cheddar" -> "200g cheddar"
+ *   "15ml/1 tbsp soy sauce" -> "15ml soy sauce"
+ *   "1 tbsp / 15ml olive oil" -> "15ml olive oil"
+ *   "120ml / 4 fl oz / 1/2 cup milk" -> "120ml milk"
+ *   "1,000ml / 1 3/4 pints stock" -> "1000ml stock"
+ *   "200-250g/7-9oz tofu" -> "200-250g tofu"
  */
 export function stripDualMetricImperialUnits(text) {
   if (!text || typeof text !== 'string') return '';
-  let out = text;
-  // Metric / Imperial -> Metric
-  out = out.replace(
-    new RegExp(`\\b(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\/\\s*${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\b`, 'gi'),
-    '$1'
-  );
-  // Imperial / Metric -> Metric
-  out = out.replace(
-    new RegExp(`\\b${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\s*\\/\\s*(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\b`, 'gi'),
-    '$1'
-  );
-  // Metric (Imperial) -> Metric
-  out = out.replace(
-    new RegExp(`\\b(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\s*\\)`, 'gi'),
-    '$1'
-  );
-  // Imperial (Metric) -> Metric
-  out = out.replace(
-    new RegExp(`\\b${NUM_TOKEN}\\s*${IMPERIAL_UNIT_TOKEN}\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?(${NUM_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\)`, 'gi'),
-    '$1'
-  );
+  let out = text.replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
+
+  const metricSlashSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\/\\s*${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\b`, 'gi');
+  const secSlashMetric = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\/\\s*(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\b`, 'gi');
+  const metricParenSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\)`, 'gi');
+  const secParenMetric = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\)`, 'gi');
+  const secSlashSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN})\\s*\\/\\s*${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\b`, 'gi');
+
+  // Loop up to 3 passes so 3-way chains like "120ml / 4 fl oz / 1/2 cup" collapse completely
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = out;
+    out = out
+      .replace(metricSlashSec, '$1')
+      .replace(secSlashMetric, '$1')
+      .replace(metricParenSec, '$1')
+      .replace(secParenMetric, '$1');
+    // If no metric unit is adjacent in a two-imperial slash pair (e.g. "4 fl oz / 1/2 cup"), keep first
+    out = out.replace(secSlashSec, '$1');
+    if (out === prev) break;
+  }
+
   return out.replace(/\s+/g, ' ').trim();
 }
 
@@ -568,24 +613,74 @@ export function parseIngredientString(rawStr, options = {}) {
     };
   }
 
-  // 2. Package multiplier with parenthetical weight e.g. "1 x pack plant-based chicken pieces (about 160g)"
-  const parenMult = clean.match(/^(\d+(?:\.\d+)?)\s*[xX]\s+(?:packs?|tins?|cans?|jars?|blocks?|pots?|boxes?)\s+(?:of\s+)?(.*?)\s*\((?:about|approx\.?)?\s*(\d+(?:\.\d+)?)\s*(g|kg|ml|l)\)/i);
-  if (parenMult) {
-    const mult = parseFloat(parenMult[1]) || 1;
-    const innerWeight = parseFloat(parenMult[3]) || 0;
-    const nameClean = parenMult[2].trim();
-    const servingInfo = extractServingQualifier(nameClean);
-    const normalised = convertToStrictUnit(mult * innerWeight, parenMult[4], servingInfo.name);
-    const baseNotes = `${mult} pack (${innerWeight}${parenMult[4]})`;
-    return {
-      raw: s,
-      qty: normalised.qty,
-      unit: normalised.unit,
-      isEstimated: normalised.isEstimated,
-      name: toTitleCase(servingInfo.name),
-      notes: servingInfo.isToServe ? `${baseNotes}, to serve` : baseNotes,
-      isToServe: servingInfo.isToServe
-    };
+  // 2. Container + parenthetical metric weight/volume (prefers g/ml over qty in all positions):
+  //    - "1 Block (280g) tofu", "2 tins (400g) chopped tomatoes", "1 can (400ml) coconut milk"
+  //    - "1 (280g) block tofu", "2 (400g) tins chickpeas"
+  //    - "1 block tofu (280g)", "1 x pack plant-based chicken pieces (about 160g)"
+  const containerAfterParen = clean.match(
+    new RegExp(`^(${NUM_TOKEN}|a|an|one|two|three|four|five|half)\\s*(?:[xX×]\\s*)?\\(([^)]+)\\)\\s*(${CONTAINER_NOUN_PATTERN})\\s+(?:of\\s+)?(.+)$`, 'i')
+  );
+  const containerBeforeParen = !containerAfterParen && clean.match(
+    new RegExp(`^(${NUM_TOKEN}|a|an|one|two|three|four|five|half)\\s*(?:[xX×]\\s*)?(${CONTAINER_NOUN_PATTERN})\\s*\\(([^)]+)\\)\\s*(?:of\\s+)?(.+)$`, 'i')
+  );
+  const containerTrailingParen = !containerAfterParen && !containerBeforeParen && clean.match(
+    new RegExp(`^(${NUM_TOKEN}|a|an|one|two|three|four|five|half)\\s*(?:[xX×]\\s*)?(${CONTAINER_NOUN_PATTERN})\\s+(?:of\\s+)?(.*?)\\s*\\(([^)]+)\\)\\s*(.*)$`, 'i')
+  );
+
+  const containerMatch = containerAfterParen || containerBeforeParen || containerTrailingParen;
+  if (containerMatch) {
+    const rawCount = containerMatch[1];
+    const mult = parseQuantity(rawCount).qty || 1;
+    let containerWord = '';
+    let parenInner = '';
+    let rawIngTail = '';
+    if (containerAfterParen) {
+      parenInner = containerMatch[2];
+      containerWord = containerMatch[3];
+      rawIngTail = containerMatch[4];
+    } else if (containerBeforeParen) {
+      containerWord = containerMatch[2];
+      parenInner = containerMatch[3];
+      rawIngTail = containerMatch[4];
+    } else {
+      containerWord = containerMatch[2];
+      rawIngTail = [containerMatch[3], containerMatch[5]].filter(Boolean).join(' ').trim();
+      parenInner = containerMatch[4];
+    }
+
+    let metricInfo = extractMetricFromParenthetical(parenInner);
+    if (metricInfo && metricInfo.value > 0) {
+      const servingInfo = extractServingQualifier(rawIngTail);
+      const trailingParens = [];
+      let strippedName = servingInfo.name.replace(/\(([^)]*)\)/g, (_, inner) => {
+        const t = inner.trim();
+        if (t) {
+          trailingParens.push(t);
+          const drainedOverride = extractMetricFromParenthetical(t);
+          if (drainedOverride && drainedOverride.isDrained && drainedOverride.value > 0) {
+            metricInfo = drainedOverride;
+          }
+        }
+        return ' ';
+      }).replace(/\s+/g, ' ').trim();
+      let nameClean = strippedName.split(',')[0].replace(/\*+/g, '').trim();
+      nameClean = normalizeBritishEnglishIngredient(nameClean);
+      const commaNote = strippedName.includes(',') ? strippedName.split(',').slice(1).join(',').trim() : '';
+      const totalMetric = metricInfo.isTotal ? metricInfo.value : (mult * metricInfo.value);
+      const normalised = convertToStrictUnit(totalMetric, metricInfo.unit, nameClean);
+      const baseNotes = `${mult} ${containerWord.toLowerCase()} (${parenInner.trim()})`;
+      const combinedNotes = [baseNotes, ...trailingParens, commaNote, servingInfo.isToServe ? 'to serve' : ''].filter(Boolean).join(', ');
+      return {
+        raw: s,
+        qty: normalised.qty,
+        unit: normalised.unit,
+        isEstimated: normalised.isEstimated,
+        isInvalidQtyUnit: false,
+        name: toTitleCase(nameClean),
+        notes: combinedNotes,
+        isToServe: servingInfo.isToServe
+      };
+    }
   }
 
   // 3. Explicit unit multiplier e.g. "2 x 400g tins best-quality Italian chopped tomatoes", "1 x 280g tin jackfruit in water", "2x400g cans chickpeas"
@@ -661,8 +756,17 @@ export function parseIngredientString(rawStr, options = {}) {
     const isLeafUnit = (word === 'leaf' || word === 'leaves');
     if (UNIT_MAP[word] && (!isLeafUnit || /^of\b/i.test(afterWord))) {
       parsedUnit = isLeafUnit ? 'qty' : UNIT_MAP[word];
-      rawName = afterWord.replace(/^(?:of\s+|(?:tins?|cans?|packs?|packets?|packages?|pots?|tubs?|pouch(?:es)?|sachets?|cartons?|jars?|bottles?|bags?|box(?:es)?)\s+(?:of\s+)?)/i, '').trim();
+      rawName = afterWord.replace(/^(?:of\s+|(?:blocks?|tins?|cans?|packs?|packets?|packages?|pots?|tubs?|pouch(?:es)?|sachets?|cartons?|jars?|bottles?|bags?|box(?:es)?)\s+(?:of\s+)?)/i, '').trim();
     }
+  }
+
+  // Defence-in-depth: strip any leftover leading slash secondary measure (e.g. "/ 1 tbsp ...", "/ 1/2 cup ...")
+  if (rawName) {
+    const leadingSlashMeasure = new RegExp(`^\\/\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_RANGE_TOKEN}\\s*(?:${METRIC_UNIT_TOKEN}|${SECONDARY_UNIT_TOKEN})\\b\\s*`, 'i');
+    while (leadingSlashMeasure.test(rawName)) {
+      rawName = rawName.replace(leadingSlashMeasure, '').trim();
+    }
+    rawName = rawName.replace(/^\/\s*/, '').trim();
   }
 
   // Trailing measurement unit check e.g. "4 rosemary sprigs", "3 thyme sprigs", "4 garlic cloves"
@@ -709,8 +813,28 @@ export function parseIngredientString(rawStr, options = {}) {
     cleanedName = `${stockType} Stock Cube`;
   }
 
+  // Prefer parenthetical metric g/ml over qty or container units (e.g. "2 onions (about 200g)" -> 200g; "1 can (full fat) coconut milk (400ml)" -> 400ml)
+  const CONTAINER_UNIT_KEYS = new Set(['can', 'tin', 'pack', 'packet', 'jar', 'bottle', 'carton', 'pot', 'tub', 'bag', 'box', 'block']);
+  let effectiveQty = qty;
+  let effectiveUnit = parsedUnit;
+  const isContainerParsedUnit = CONTAINER_UNIT_KEYS.has(String(effectiveUnit || '').toLowerCase());
+  if ((effectiveUnit === 'qty' || isContainerParsedUnit) && extractedParens.length > 0) {
+    let bestParenMetric = null;
+    for (const pText of extractedParens) {
+      const mInfo = extractMetricFromParenthetical(pText);
+      if (mInfo && mInfo.value > 0) {
+        if (!bestParenMetric || mInfo.isDrained) bestParenMetric = mInfo;
+      }
+    }
+    if (bestParenMetric) {
+      const shouldMultiply = isContainerParsedUnit ? !bestParenMetric.isTotal : bestParenMetric.isEach;
+      effectiveQty = shouldMultiply ? (qty * bestParenMetric.value) : bestParenMetric.value;
+      effectiveUnit = bestParenMetric.unit;
+    }
+  }
+
   const combinedNotes = [extraNotes, servingInfo.isToServe ? 'to serve' : ''].filter(Boolean).join(', ');
-  const normalised = convertToStrictUnit(qty, parsedUnit, cleanedName);
+  const normalised = convertToStrictUnit(effectiveQty, effectiveUnit, cleanedName);
   const isInvalidQtyUnit = Boolean(normalised.unit === 'qty' && isNonDiscreteBulkIngredient(cleanedName));
   return {
     raw: s,
@@ -846,15 +970,36 @@ export function matchIngredientTaxonomy(parsedItem, existingIngredients = null) 
     return 0;
   };
 
-  // Exact normalized alias preference check (allows learned Root Item vs Sub-Type tie-breaking)
+  // Precompute all root-item names/stems so any sub-type sharing a name with any root item yields to the root item
+  const allRootNormNames = new Set();
+  const allRootStemNames = new Set();
+  for (const ing of ingredients) {
+    if (!ing) continue;
+    const n = normalizeTaxonomyName((ing.name || '').trim());
+    const st = stemIngredientName((ing.name || '').trim());
+    if (n) allRootNormNames.add(n);
+    if (st) allRootStemNames.add(st);
+  }
+
+  // Pass 1a: Exact normalized alias on any root item wins first
   for (const ing of ingredients) {
     if (!ing) continue;
     if ((Array.isArray(ing.aliases) ? ing.aliases : []).some(al => normalizeTaxonomyName(al) === normParsed)) {
       return { ...parsedItem, ingredientId: ing.id, subtypeId: null, matchedName: ing.name, matchedCategory: ing.category || 'General', isNewTaxonomyItem: false };
     }
+  }
+
+  // Pass 1b: Exact normalized alias on a sub-type (if the sub-type has the exact same name as its root item, promote to root item)
+  for (const ing of ingredients) {
+    if (!ing) continue;
+    const normIng = normalizeTaxonomyName((ing.name || '').trim());
     const subtypes = Array.isArray(ing.subtypes) ? ing.subtypes : [];
     for (const sub of subtypes) {
       if ((Array.isArray(sub.aliases) ? sub.aliases : []).some(sal => normalizeTaxonomyName(sal) === normParsed)) {
+        const normSub = normalizeTaxonomyName(sub.name);
+        if (normSub && normIng && normSub === normIng) {
+          return { ...parsedItem, ingredientId: ing.id, subtypeId: null, matchedName: ing.name, matchedCategory: ing.category || 'General', isNewTaxonomyItem: false };
+        }
         return { ...parsedItem, ingredientId: ing.id, subtypeId: sub.id || sub.name, matchedName: `${sub.name} (${ing.name})`, matchedCategory: ing.category || 'General', isNewTaxonomyItem: false };
       }
     }
@@ -881,17 +1026,6 @@ export function matchIngredientTaxonomy(parsedItem, existingIngredients = null) 
     }
   }
 
-  // Precompute all root-item names/stems so any sub-type sharing a name with any root item yields to the root item
-  const allRootNormNames = new Set();
-  const allRootStemNames = new Set();
-  for (const ing of ingredients) {
-    if (!ing) continue;
-    const n = normalizeTaxonomyName((ing.name || '').trim());
-    const st = stemIngredientName((ing.name || '').trim());
-    if (n) allRootNormNames.add(n);
-    if (st) allRootStemNames.add(st);
-  }
-
   for (const ing of ingredients) {
     if (!ing) continue;
     const ingName = (ing.name || '').trim();
@@ -916,10 +1050,19 @@ export function matchIngredientTaxonomy(parsedItem, existingIngredients = null) 
       }
       (Array.isArray(sub.aliases) ? sub.aliases : []).forEach(sal => {
         const mType = matchesAliasCandidate(sal);
-        if (mType === 1 && bestScore < 96) {
-          bestScore = 96; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
-        } else if (mType >= 2 && bestScore < 87) {
-          bestScore = 87; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
+        if (isSameAsRoot && normSub === normIng) {
+          // Promote stale identical-name sub-type aliases to the root item
+          if (mType === 1 && bestScore < 95) {
+            bestScore = 95; bestMatch = { ing, subtype: null, name: ing.name };
+          } else if (mType >= 2 && bestScore < 85) {
+            bestScore = 85; bestMatch = { ing, subtype: null, name: ing.name };
+          }
+        } else {
+          if (mType === 1 && bestScore < 96) {
+            bestScore = 96; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
+          } else if (mType >= 2 && bestScore < 87) {
+            bestScore = 87; bestMatch = { ing, subtype: sub, name: `${sub.name} (${ing.name})` };
+          }
         }
       });
     }
