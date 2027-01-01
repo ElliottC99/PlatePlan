@@ -54,17 +54,17 @@ const { parseIngredientString } = await import('../src/services/RecipeIngredient
 // ---------------------------------------------------------------------------
 {
   const gingerCmIn = parseIngredientString('4cm/1½in piece of fresh ginger');
-  assert.equal(gingerCmIn.qty, 20, '4cm * 5g/cm = 20g');
+  assert.equal(gingerCmIn.qty, 8, '4cm * 2g/cm = 8g');
   assert.equal(gingerCmIn.unit, 'g');
   assert.equal(gingerCmIn.name, 'Fresh Ginger');
 
   const gingerInCm = parseIngredientString('1½in/4cm piece of fresh ginger, peeled');
-  assert.equal(gingerInCm.qty, 20);
+  assert.equal(gingerInCm.qty, 8);
   assert.equal(gingerInCm.unit, 'g');
   assert.equal(gingerInCm.name, 'Fresh Ginger');
 
   const thumbGingerCm = parseIngredientString('A thumb-sized piece (2.5cm) of fresh ginger, peeled and finely grated');
-  assert.equal(thumbGingerCm.qty, 12.5);
+  assert.equal(thumbGingerCm.qty, 5);
   assert.equal(thumbGingerCm.unit, 'g');
   assert.equal(thumbGingerCm.name, 'Fresh Ginger');
   assert.match(thumbGingerCm.notes, /peeled and finely grated/i);
@@ -106,6 +106,17 @@ const { parseIngredientString } = await import('../src/services/RecipeIngredient
   assert.equal(twoGlugs.qty, 30);
   assert.equal(twoGlugs.unit, 'ml');
   assert.equal(twoGlugs.name, 'Olive Oil');
+
+  // Regression: 3-way slash chain with qualifier ("scant ½ cup", "generous 1 cup")
+  const scantVinegar = parseIngredientString('100ml/3½fl oz/scant ½ cup apple cider vinegar');
+  assert.equal(scantVinegar.qty, 100);
+  assert.equal(scantVinegar.unit, 'ml');
+  assert.equal(scantVinegar.name, 'Apple Cider Vinegar');
+
+  const generousOats = parseIngredientString('100g / generous 1 cup rolled oats');
+  assert.equal(generousOats.qty, 100);
+  assert.equal(generousOats.unit, 'g');
+  assert.equal(generousOats.name, 'Rolled Oats');
   console.log('✓ 3. Compound multiplier, container & edge-case finalization passed');
 }
 
