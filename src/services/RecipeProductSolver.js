@@ -1152,9 +1152,11 @@ function buildSolverOutput({
 
 function getEligibleMealTypesLocal(recipe) {
   const valid = ['breakfast', 'lunch', 'dinner', 'snack'];
-  const rawTypes = Array.isArray(recipe?.types) && recipe.types.length > 0
+  const rawTypes = (Array.isArray(recipe?.types) && recipe.types.length > 0)
     ? recipe.types
-    : (recipe?.type ? [recipe.type] : ['dinner']);
+    : ((Array.isArray(recipe?.mealSuitability) && recipe.mealSuitability.length > 0)
+        ? recipe.mealSuitability
+        : (recipe?.type ? [recipe.type] : ['dinner']));
   const normalized = rawTypes
     .map(t => String(t || '').toLowerCase().trim())
     .map(t => (t === 'snacking' ? 'snack' : t))

@@ -58,9 +58,7 @@ export function recalculateWizardMacros(recipeObj) {
     : calculateItemNutrition;
 
   const lineKeys = buildRecipeLineKeys(allIngredients);
-  const wizardMealType = (Array.isArray(recipeObj.types) && recipeObj.types[0])
-    ? String(recipeObj.types[0]).toLowerCase()
-    : (recipeObj.mealType || 'all');
+  const wizardMealType = 'all';
   const solved = (globalProducts.length > 0 && typeof solveOptimalRecipeProducts === 'function')
     ? solveOptimalRecipeProducts(recipeObj, {
         variant: wizardState?.activeVariant || 'original',
@@ -147,8 +145,7 @@ export function recalculateWizardMacros(recipeObj) {
   }
 
   const activeVar = (typeof wizardState !== 'undefined' && wizardState.activeVariant) ? wizardState.activeVariant : (recipeObj.enhanced ? 'enhanced' : 'original');
-  const targetMealType = recipeObj.mealSuitability?.[0] || recipeObj.types?.[0] || recipeObj.type || 'dinner';
-  const fitResult = calculateMealFitScore(recipeObj, targetMealType, { variant: activeVar });
+  const fitResult = calculateMealFitScore(recipeObj, 'all', { variant: activeVar });
   if (fitResult && typeof fitResult.score === 'number') {
     recipeObj.fitScore = fitResult.score;
     recipeObj.fitTier = fitResult.tier;
@@ -290,11 +287,10 @@ export async function onSaveRecipe(modalWrap, { renderWizardModal = () => {}, sh
   rec.nutrition = finalMacros;
 
   let finalComputedScore = rec.fitScore || 0;
-  const targetMealType = rec.mealSuitability?.[0] || rec.types?.[0] || rec.type || 'dinner';
   const scoreVariant = wizardState.activeVariant || 'original';
   const calcMealScore = (typeof calculateMealFitScore === 'function') ? calculateMealFitScore : (typeof window !== 'undefined' ? window.calculateMealFitScore : null);
   if (typeof calcMealScore === 'function') {
-    const fitData = calcMealScore(rec, targetMealType, { variant: scoreVariant });
+    const fitData = calcMealScore(rec, 'all', { variant: scoreVariant });
     if (fitData && typeof fitData.score === 'number') finalComputedScore = fitData.score;
   }
   rec.fitScore = finalComputedScore;
@@ -352,7 +348,7 @@ export async function onSaveRecipe(modalWrap, { renderWizardModal = () => {}, sh
     wizardState.activeVariant = prevVar;
     let enhScore = tempEnhRec.enhancedFitScore || tempEnhRec.fitScore || 0;
     if (typeof calcMealScore === 'function') {
-      const liveEnhFit = calcMealScore(tempEnhRec, targetMealType, { variant: 'enhanced' });
+      const liveEnhFit = calcMealScore(tempEnhRec, 'all', { variant: 'enhanced' });
       if (liveEnhFit && typeof liveEnhFit.score === 'number' && !liveEnhFit.isMissingMacros) {
         enhScore = liveEnhFit.score;
       }
@@ -597,17 +593,16 @@ export function bindStep3Events(modalWrap, { renderWizardModal, showWizardNotice
       });
 
       const currentVariant = wizardState.activeVariant || 'original';
-      const targetMealType = wizardState.activeRecipe.mealSuitability[0];
       const fitContainer = modalWrap.querySelector('#wiz-step3-fit-badge-container');
       const macroCrossbarContainer = modalWrap.querySelector('#wiz-step3-macro-crossbar-container');
       if (fitContainer) {
-        fitContainer.innerHTML = renderFitScoreBadge(wizardState.activeRecipe, targetMealType, {
+        fitContainer.innerHTML = renderFitScoreBadge(wizardState.activeRecipe, 'all', {
           variant: currentVariant,
           showLabel: true
         });
       }
       if (macroCrossbarContainer) {
-        macroCrossbarContainer.innerHTML = renderMacroBreakdownCrossbar(wizardState.activeRecipe, currentVariant, { mealType: targetMealType });
+        macroCrossbarContainer.innerHTML = renderMacroBreakdownCrossbar(wizardState.activeRecipe, currentVariant, { mealType: 'all' });
       }
     };
   });
