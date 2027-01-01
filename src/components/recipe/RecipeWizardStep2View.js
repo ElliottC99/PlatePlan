@@ -243,12 +243,11 @@ export function renderState2Mapping() {
     wizardState.variantSnapshots?.enhanced
   );
   recalculateWizardMacros(activeRecipe);
-  const targetMealType = activeRecipe.mealSuitability?.[0] || activeRecipe.types?.[0] || activeRecipe.type || 'dinner';
-  const fitTagHtml = renderFitScoreBadge(activeRecipe, targetMealType, {
+  const fitTagHtml = renderFitScoreBadge(activeRecipe, 'all', {
     variant: currentVariant,
     showLabel: true
   });
-  const macroCrossbarHtml = renderMacroBreakdownCrossbar(activeRecipe, currentVariant, { compact: true, mealType: targetMealType });
+  const macroCrossbarHtml = renderMacroBreakdownCrossbar(activeRecipe, currentVariant, { compact: true, mealType: 'all' });
 
   const selectedSuitability = activeRecipe.mealSuitability || activeRecipe.types || ['Dinner'];
   const normalizedSuitability = Array.isArray(selectedSuitability)

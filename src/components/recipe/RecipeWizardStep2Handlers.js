@@ -92,16 +92,15 @@ export function bindStep2Events(modalWrap, { renderWizardModal, showWizardNotice
     const macroBarContainer = modalWrap.querySelector('#wiz-step2-macro-crossbar-container');
 
     const currentVariant = wizardState.activeVariant || 'original';
-    const targetMealType = wizardState.activeRecipe?.mealSuitability?.[0] || wizardState.activeRecipe?.types?.[0] || wizardState.activeRecipe?.type || 'dinner';
 
     if (fitContainer) {
-      fitContainer.innerHTML = renderFitScoreBadge(wizardState.activeRecipe, targetMealType, {
+      fitContainer.innerHTML = renderFitScoreBadge(wizardState.activeRecipe, 'all', {
         variant: currentVariant,
         showLabel: true
       });
     }
     if (macroBarContainer) {
-      macroBarContainer.innerHTML = renderMacroBreakdownCrossbar(wizardState.activeRecipe, currentVariant, { compact: true, mealType: targetMealType });
+      macroBarContainer.innerHTML = renderMacroBreakdownCrossbar(wizardState.activeRecipe, currentVariant, { compact: true, mealType: 'all' });
     }
     updateStep2NextButtonState();
   };

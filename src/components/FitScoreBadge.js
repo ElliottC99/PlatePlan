@@ -77,8 +77,15 @@ export function renderFitScoreBadge(fitScoreOrRecipe, mealTypeOrOptions = 'all',
   const score = Math.round(Number(fitResult.score) || 0);
   const meta = getFitScoreTierMeta(score);
   const details = fitResult.details;
+  const eligibleTypes = Array.isArray(fitScoreOrRecipe?.mealSuitability) && fitScoreOrRecipe.mealSuitability.length > 0
+    ? fitScoreOrRecipe.mealSuitability
+    : (Array.isArray(fitScoreOrRecipe?.types) ? fitScoreOrRecipe.types : []);
+  const isMultiTypeBest = eligibleTypes.length > 1 && (!mealType || mealType === 'all' || mealType === 'best') && Boolean(fitResult.mealType);
+  const winningMealLabel = fitResult.mealType
+    ? (String(fitResult.mealType).charAt(0).toUpperCase() + String(fitResult.mealType).slice(1))
+    : '';
 
-  let title = `${meta.icon} Fit Score: ${score}% (${meta.label})`;
+  let title = `${meta.icon} Fit Score${winningMealLabel ? ` (${winningMealLabel})` : ''}: ${score}% (${meta.label})`;
   if (details) {
     const e = details.elliott;
     const c = details.chloe;
@@ -87,9 +94,11 @@ export function renderFitScoreBadge(fitScoreOrRecipe, mealTypeOrOptions = 'all',
     }
   }
 
-  const labelSuffix = opts.showLabel ? ` · ${escapeHtml(meta.label)}` : '';
+  const labelSuffix = opts.showLabel
+    ? (isMultiTypeBest ? ` · ${escapeHtml(winningMealLabel)} · ${escapeHtml(meta.label)}` : ` · ${escapeHtml(meta.label)}`)
+    : (isMultiTypeBest ? ` · ${escapeHtml(winningMealLabel)}` : '');
 
-  return `<span class="pp-fit-badge gradient-badge" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background-color:${meta.bg};color:${meta.text};border:1px solid ${meta.border || meta.color};line-height:1.2" title="${escapeHtml(title)}" data-fit-score="${score}" data-fit-tier="${meta.tier}">${meta.icon} ${score}%${labelSuffix}</span>`;
+  return `<span class="pp-fit-badge gradient-badge" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background-color:${meta.bg};color:${meta.text};border:1px solid ${meta.border || meta.color};line-height:1.2" title="${escapeHtml(title)}" data-fit-score="${score}" data-fit-tier="${meta.tier}" data-meal-type="${escapeHtml(fitResult.mealType || mealType || '')}">${meta.icon} ${score}%${labelSuffix}</span>`;
 }
 
 if (typeof window !== 'undefined') {

@@ -4,7 +4,7 @@
  */
 
 import { unpackAndSplitRecipeBlocks, parseSingleRecipeText, unpackCollapsedSteps } from '../../services/RecipeParserService.js';
-import { parseIngredientString, matchIngredientTaxonomy, extractRecipeFromHtml, assessParseConfidence } from '../../services/RecipeImporter.js';
+import { parseIngredientString, detectZestedCitrus, matchIngredientTaxonomy, extractRecipeFromHtml, assessParseConfidence } from '../../services/RecipeImporter.js';
 import { parseRecipeWithGemini, getAiImportConfig, downscaleImageFileToBase64 } from '../../services/RecipeAiParserService.js';
 import { toTitleCase } from '../../utils/stringUtils.js';
 import { saveRecipe } from '../../services/HouseholdRepository.js';
@@ -39,6 +39,8 @@ export function bindStep01Events(modalWrap, { renderWizardModal, showWizardNotic
     cb.onchange = () => {
       const selected = Array.from(modalWrap.querySelectorAll('.wiz-meal-tag:checked')).map(i => i.value);
       wizardState.activeRecipe.mealSuitability = selected;
+      wizardState.activeRecipe.types = selected.map(t => String(t).toLowerCase());
+      wizardState.activeRecipe.mealType = wizardState.activeRecipe.types[0] || 'dinner';
       const parentLabel = cb.closest('label');
       if (parentLabel) {
         parentLabel.style.background = cb.checked ? 'var(--purple-bg, #eef2ff)' : 'var(--surface, #fff)';
@@ -72,6 +74,8 @@ export function bindStep01Events(modalWrap, { renderWizardModal, showWizardNotic
     btnNext1A.onclick = () => {
       const selectedMealTags = Array.from(modalWrap.querySelectorAll('.wiz-meal-tag:checked')).map(i => i.value);
       wizardState.activeRecipe.mealSuitability = selectedMealTags;
+      wizardState.activeRecipe.types = selectedMealTags.map(t => String(t).toLowerCase());
+      wizardState.activeRecipe.mealType = wizardState.activeRecipe.types[0] || 'dinner';
       if (selectedMealTags.length === 0) {
         showWizardNotice('Please select at least one Meal Suitability tag (e.g. Breakfast, Lunch, Dinner, or Snacking) before proceeding.', 'warning');
         return;
@@ -100,11 +104,12 @@ export function bindStep01Events(modalWrap, { renderWizardModal, showWizardNotic
       const ingredientsBank = storeState.rootItems || storeState.ingredients || [];
 
       const existingIngs = (wizardState.activeRecipe?.ingredientSections || []).flatMap(s => s.ingredients || []);
+      const zestedCitrus = detectZestedCitrus(rawSections.flatMap(sec => sec.lines || []));
 
       const parsedSections = rawSections.map(sec => ({
         sectionTitle: toTitleCase(sec.sectionTitle),
         ingredients: sec.lines.map(line => {
-          const parsed = parseIngredientString(line);
+          const parsed = parseIngredientString(line, { zestedCitrus });
           if (!parsed) return null;
           const matched = matchIngredientTaxonomy(parsed, ingredientsBank);
           const existing = existingIngs.find(e => 
