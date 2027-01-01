@@ -54,7 +54,11 @@ export const UNIT_MAP = {
   pot: 'pot', pots: 'pot', tub: 'pot', tubs: 'pot', pouch: 'pack', pouches: 'pack', sachet: 'pack', sachets: 'pack',
   carton: 'pack', cartons: 'pack', jar: 'jar', jars: 'jar', bottle: 'bottle', bottles: 'bottle', bag: 'pack', bags: 'pack', box: 'pack', boxes: 'pack',
   head: 'head', heads: 'head', stalk: 'stalk', stalks: 'stalk', stick: 'stalk', sticks: 'stalk',
-  sprig: 'sprig', sprigs: 'sprig', leaf: 'leaf', leaves: 'leaf', dash: 'dash', dashes: 'dash', drizzle: 'dash', splash: 'dash',
+  sprig: 'sprig', sprigs: 'sprig', leaf: 'leaf', leaves: 'leaf', dash: 'dash', dashes: 'dash',
+  drizzle: 'drizzle', drizzles: 'drizzle', splash: 'splash', splashes: 'splash',
+  glug: 'glug', glugs: 'glug', slug: 'slug', slugs: 'slug',
+  dollop: 'dollop', dollops: 'dollop', squeeze: 'squeeze', squeezes: 'squeeze',
+  knob: 'knob', knobs: 'knob',
   drop: 'dash', drops: 'dash', oz: 'oz', ounce: 'oz', ounces: 'oz', lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb'
 };
 
@@ -218,6 +222,8 @@ const NUM_TOKEN = '(?:\\d+(?:\\s+\\d+\\/\\d+|\\.\\d+)?|\\d+\\/\\d+)';
 const NUM_RANGE_TOKEN = `${NUM_TOKEN}(?:\\s*[-–—]\\s*${NUM_TOKEN})?`;
 const METRIC_UNIT_TOKEN = '(?:kg|kilograms?|kilos?|g|grams?|ml|mls?|millilit(?:er|re)s?|l|lit(?:er|re)s?)';
 const SECONDARY_UNIT_TOKEN = '(?:fl\\.?\\s*oz|fluid\\s+ounces?|oz|ounces?|lbs?|pounds?|cups?|pints?|pt|tbsp|tablespoons?|tbl|tbs|tb|tsp|teaspoons?)';
+const METRIC_LENGTH_TOKEN = '(?:cm|centimet(?:er|re)s?|mm|millimet(?:er|re)s?)';
+const IMPERIAL_LENGTH_TOKEN = '(?:inch(?:es)?|in\\.?)';
 const CONTAINER_NOUN_PATTERN = '(?:blocks?|packs?|packets?|packages?|tins?|cans?|jars?|pots?|tubs?|pouch(?:es)?|sachets?|cartons?|bottles?|bags?|box(?:es)?|bars?|loaves|loaf|rolls?)';
 
 /**
@@ -281,6 +287,10 @@ export function stripDualMetricImperialUnits(text) {
   const metricParenSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\)`, 'gi');
   const secParenMetric = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\)`, 'gi');
   const secSlashSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN})\\s*\\/\\s*${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\b`, 'gi');
+  const cmSlashIn = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\/\\s*${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}(?=\\s|$|[,;)])`, 'gi');
+  const inSlashCm = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\/\\s*(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})(?=\\s|$|[,;)])`, 'gi');
+  const cmParenIn = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\)`, 'gi');
+  const inParenCm = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\)`, 'gi');
 
   // Loop up to 3 passes so 3-way chains like "120ml / 4 fl oz / 1/2 cup" collapse completely
   for (let pass = 0; pass < 3; pass++) {
@@ -289,13 +299,107 @@ export function stripDualMetricImperialUnits(text) {
       .replace(metricSlashSec, '$1')
       .replace(secSlashMetric, '$1')
       .replace(metricParenSec, '$1')
-      .replace(secParenMetric, '$1');
+      .replace(secParenMetric, '$1')
+      .replace(cmSlashIn, '$1')
+      .replace(inSlashCm, '$1')
+      .replace(cmParenIn, '$1')
+      .replace(inParenCm, '$1');
     // If no metric unit is adjacent in a two-imperial slash pair (e.g. "4 fl oz / 1/2 cup"), keep first
     out = out.replace(secSlashSec, '$1');
     if (out === prev) break;
   }
 
   return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Extracts any explicit measurement from a parenthetical string (metric g/kg/ml/l,
+ * spoon/imperial tbsp/tsp/cup/oz/fl oz, or length cm/inch) so explicit parentheticals
+ * can override vague loose-word estimates like "A drizzle (1 tbsp) of olive oil".
+ */
+function extractExplicitMeasureFromParenthetical(parenText) {
+  if (!parenText || typeof parenText !== 'string') return null;
+  const metric = extractMetricFromParenthetical(parenText);
+  if (metric && metric.value > 0) {
+    return { ...metric, kind: 'metric' };
+  }
+  const cleaned = parenText.replace(/(\d),(\d{3})(?!\d)/g, '$1$2').trim();
+  const lenMatch = cleaned.match(new RegExp(`\\b(${NUM_TOKEN})\\s*(cm|centimet(?:er|re)s?|mm|inch(?:es)?|in\\.|in(?=\\s*$))(?=\\s|$|[,;)])`, 'i'));
+  if (lenMatch) {
+    const val = parseQuantity(lenMatch[1]).qty || 0;
+    const rawU = lenMatch[2].toLowerCase();
+    const unit = rawU.startsWith('in') ? 'inch' : (rawU.startsWith('mm') ? 'mm' : 'cm');
+    if (val > 0) return { value: val, unit, kind: 'length' };
+  }
+  const volMatch = cleaned.match(new RegExp(`\\b(${NUM_TOKEN})\\s*(tbsp|tablespoons?|tbl|tbs|tb|tsp|teaspoons?|cups?|fluid\\s+ounces?|fl\\.?\\s*oz\\.?|oz|ounces?|lbs?|pounds?)\\b`, 'i'));
+  if (volMatch) {
+    const val = parseQuantity(volMatch[1]).qty || 0;
+    const rawU = volMatch[2].toLowerCase().replace(/\s+/g, ' ').replace(/\.$/, '');
+    const mapped = /^fl|^fluid/.test(rawU)
+      ? 'fl oz'
+      : (UNIT_MAP[rawU] || UNIT_MAP[rawU.replace(/\s+/g, '')] || rawU);
+    if (val > 0) return { value: val, unit: mapped, kind: 'culinary' };
+  }
+  return null;
+}
+
+/**
+ * Canonical ingredient name finalizer shared across ALL parser branches:
+ * strips serving qualifiers, parentheticals, exposed leading "of" / articles / piece nouns,
+ * comma preparation notes, and normalizes to British English Title Case.
+ */
+function finalizeIngredientName(rawInput, extraNotesList = []) {
+  const servingInfo = extractServingQualifier(String(rawInput || '').trim());
+  let text = servingInfo.name || '';
+  const extractedParens = [];
+
+  text = text.replace(/\(([^)]*)\)/g, (_, inner) => {
+    const t = inner.trim();
+    if (t) extractedParens.push(t);
+    return ' ';
+  }).replace(/\s+/g, ' ').trim();
+
+  // Strip exposed leading punctuation, prepositions, articles, and piece/container nouns left after paren removal
+  let prevText = '';
+  while (text && text !== prevText) {
+    prevText = text;
+    text = text
+      .replace(/^[\*\/\-\–\—:,;]+\s*/, '')
+      .replace(/^(?:of|a|an|the)\s+/i, '')
+      .replace(/^(?:pieces?|chunks?|knobs?|slices?|blocks?|tins?|cans?|packs?|packets?|packages?|jars?|pots?|tubs?|pouch(?:es)?|sachets?|cartons?|bottles?|bags?|box(?:es)?)\s+of\s+/i, '')
+      .trim();
+  }
+
+  let commaNote = '';
+  if (text.includes(',')) {
+    const parts = text.split(',');
+    text = parts[0].trim();
+    commaNote = parts.slice(1).join(', ').trim();
+  }
+
+  text = text.replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
+  text = normalizeBritishEnglishIngredient(text);
+
+  if (/^(?:(vegetable|chicken|beef|fish|lamb|vegan|mushroom|onion)\s+)?stock\s*cubes?$/i.test(text)) {
+    const typeMatch = text.match(/^(vegetable|chicken|beef|fish|lamb|vegan|mushroom|onion)\b/i);
+    const stockType = typeMatch ? toTitleCase(typeMatch[1]) : 'Vegetable';
+    text = `${stockType} Stock Cube`;
+  }
+
+  const notes = [
+    ...extraNotesList.filter(Boolean),
+    ...extractedParens,
+    commaNote,
+    servingInfo.isToServe ? 'to serve' : ''
+  ].filter(Boolean).join(', ');
+
+  return {
+    name: toTitleCase(text),
+    rawCleaned: text,
+    extractedParens,
+    notes,
+    isToServe: servingInfo.isToServe
+  };
 }
 
 const UK_SLASH_SYNONYM_PAIRS = [
@@ -591,25 +695,43 @@ export function parseIngredientString(rawStr, options = {}) {
     }
   }
 
-  // 1. Loose measures without leading numbers e.g. "small handful of basil", "good pinch of chilli flakes", "drizzle of olive oil"
-  const looseMatch = clean.match(/^(?:a\s+)?((?:(?:small|large|generous|big|good)\s+)?(?:handful|handfuls|bunch|bunches)|(?:(?:small|large|generous|big|good)\s+)?(?:pinch|pinches|drizzle|drizzles|dash|dashes|splash|splashes))\s+(?:of\s+)?(.*)/i);
+  // 1. Loose measures without leading numbers e.g. "A drizzle (1 tbsp) of olive oil", "A pinch (5g/⅛oz) of fresh basil", "A knob (20g) of fresh ginger", "small handful of basil"
+  const looseMatch = clean.match(/^(?:(?:a|an)\s+)?((?:(?:small|large|generous|big|good|heaped)\s+)?(?:handful|handfuls|bunch|bunches)|(?:(?:small|large|generous|big|good|heaped)\s+)?(?:pinch|pinches|drizzle|drizzles|dash|dashes|splash|splashes|glug|glugs|slug|slugs|squeeze|squeezes|dollop|dollops|knob|knobs))\s+(?:of\s+)?(.*)/i);
   if (looseMatch) {
     const rawLooseUnit = looseMatch[1].toLowerCase().trim();
-    const u = /^(?:small|large|generous|big|good)\s+(?:pinch|pinches|drizzle|drizzles|dash|dashes|splash|splashes)$/i.test(rawLooseUnit)
+    const u = /^(?:small|large|generous|big|good|heaped)\s+(?:pinch|pinches|drizzle|drizzles|dash|dashes|splash|splashes|glug|glugs|slug|slugs|squeeze|squeezes|dollop|dollops|knob|knobs)$/i.test(rawLooseUnit)
       ? rawLooseUnit.split(/\s+/).pop()
-      : rawLooseUnit.replace(/^good\s+(handful|handfuls|bunch|bunches)$/i, 'generous $1');
-    const rawName = looseMatch[2].trim();
-    const servingInfo = extractServingQualifier(rawName);
-    const ukName = normalizeBritishEnglishIngredient(servingInfo.name);
-    const normalised = convertToStrictUnit(1, u, ukName);
+      : rawLooseUnit.replace(/^(?:good|heaped)\s+(handful|handfuls|bunch|bunches)$/i, 'generous $1');
+    const finalized = finalizeIngredientName(looseMatch[2].trim());
+
+    // Prefer any explicit measurement inside parentheses over the vague loose-word estimate
+    let explicitMeasure = null;
+    for (const pText of finalized.extractedParens) {
+      const m = extractExplicitMeasureFromParenthetical(pText);
+      if (m) { explicitMeasure = m; break; }
+    }
+
+    let normalised;
+    if (explicitMeasure) {
+      if (explicitMeasure.kind === 'length') {
+        const cmVal = explicitMeasure.unit === 'inch' ? explicitMeasure.value * 2.54 : (explicitMeasure.unit === 'mm' ? explicitMeasure.value / 10 : explicitMeasure.value);
+        normalised = { qty: Math.round(cmVal * 5 * 10) / 10, unit: 'g', isEstimated: true };
+      } else {
+        normalised = convertToStrictUnit(explicitMeasure.value, explicitMeasure.unit, finalized.rawCleaned);
+      }
+    } else {
+      normalised = convertToStrictUnit(1, u, finalized.rawCleaned);
+    }
+
     return {
       raw: s,
       qty: normalised.qty,
       unit: normalised.unit,
       isEstimated: normalised.isEstimated,
-      name: toTitleCase(ukName),
-      notes: servingInfo.notes,
-      isToServe: servingInfo.isToServe
+      isInvalidQtyUnit: false,
+      name: finalized.name,
+      notes: finalized.notes,
+      isToServe: finalized.isToServe
     };
   }
 
@@ -650,35 +772,25 @@ export function parseIngredientString(rawStr, options = {}) {
 
     let metricInfo = extractMetricFromParenthetical(parenInner);
     if (metricInfo && metricInfo.value > 0) {
-      const servingInfo = extractServingQualifier(rawIngTail);
-      const trailingParens = [];
-      let strippedName = servingInfo.name.replace(/\(([^)]*)\)/g, (_, inner) => {
-        const t = inner.trim();
-        if (t) {
-          trailingParens.push(t);
-          const drainedOverride = extractMetricFromParenthetical(t);
-          if (drainedOverride && drainedOverride.isDrained && drainedOverride.value > 0) {
-            metricInfo = drainedOverride;
-          }
-        }
-        return ' ';
-      }).replace(/\s+/g, ' ').trim();
-      let nameClean = strippedName.split(',')[0].replace(/\*+/g, '').trim();
-      nameClean = normalizeBritishEnglishIngredient(nameClean);
-      const commaNote = strippedName.includes(',') ? strippedName.split(',').slice(1).join(',').trim() : '';
-      const totalMetric = metricInfo.isTotal ? metricInfo.value : (mult * metricInfo.value);
-      const normalised = convertToStrictUnit(totalMetric, metricInfo.unit, nameClean);
       const baseNotes = `${mult} ${containerWord.toLowerCase()} (${parenInner.trim()})`;
-      const combinedNotes = [baseNotes, ...trailingParens, commaNote, servingInfo.isToServe ? 'to serve' : ''].filter(Boolean).join(', ');
+      const finalized = finalizeIngredientName(rawIngTail, [baseNotes]);
+      for (const t of finalized.extractedParens) {
+        const drainedOverride = extractMetricFromParenthetical(t);
+        if (drainedOverride && drainedOverride.isDrained && drainedOverride.value > 0) {
+          metricInfo = drainedOverride;
+        }
+      }
+      const totalMetric = metricInfo.isTotal ? metricInfo.value : (mult * metricInfo.value);
+      const normalised = convertToStrictUnit(totalMetric, metricInfo.unit, finalized.rawCleaned);
       return {
         raw: s,
         qty: normalised.qty,
         unit: normalised.unit,
         isEstimated: normalised.isEstimated,
         isInvalidQtyUnit: false,
-        name: toTitleCase(nameClean),
-        notes: combinedNotes,
-        isToServe: servingInfo.isToServe
+        name: finalized.name,
+        notes: finalized.notes,
+        isToServe: finalized.isToServe
       };
     }
   }
@@ -689,23 +801,23 @@ export function parseIngredientString(rawStr, options = {}) {
     const multComp = parseFloat(compMatch[1]) || 1;
     const baseWeight = parseFloat(compMatch[2]) || 0;
     const rawName = (compMatch[4] || '').replace(/^(?:blocks?|packs?|packets?|packages?|tins?|cans?|jars?|pots?|tubs?|pouch(?:es)?|sachets?|cartons?|bottles?|bags?|box(?:es)?)\s*(?:of\s*)?/i, '').trim();
-    const servingInfo = extractServingQualifier(rawName);
-    const normalised = convertToStrictUnit(multComp * baseWeight, compMatch[3], servingInfo.name);
     const baseNotes = `${multComp} x ${baseWeight}${compMatch[3]}`;
+    const finalized = finalizeIngredientName(rawName, [baseNotes]);
+    const normalised = convertToStrictUnit(multComp * baseWeight, compMatch[3], finalized.rawCleaned);
     return {
       raw: s,
       qty: normalised.qty,
       unit: normalised.unit,
       isEstimated: normalised.isEstimated,
-      name: toTitleCase(servingInfo.name),
-      notes: servingInfo.isToServe ? `${baseNotes}, to serve` : baseNotes,
-      isToServe: servingInfo.isToServe
+      name: finalized.name,
+      notes: finalized.notes,
+      isToServe: finalized.isToServe
     };
   }
 
-  // 3.5. Dimensioned root/produce items e.g. "2.5cm piece of fresh ginger", "1 inch piece of ginger", "thumb-sized piece of ginger"
-  const dimMatch = clean.match(/^(\d+(?:\.\d+)?)\s*(cm|inch(?:es)?|in\.?)\s*(?:piece(?:\s+of)?|chunk(?:\s+of)?|slice(?:\s+of)?)?\s+(?:of\s+)?(.*)/i);
-  const thumbMatch = !dimMatch && clean.match(/^(?:a\s+)?(\d+(?:\.\d+)?\s*)?(?:thumb(?:-sized)?(?:\s+piece)?)\s+(?:of\s+)?(.*)/i);
+  // 3.5. Dimensioned root/produce items e.g. "4cm/1½in piece of fresh ginger", "2.5cm piece of fresh ginger", "thumb-sized piece (20g) of fresh ginger"
+  const dimMatch = clean.match(/^(\d+(?:\.\d+)?)\s*(cm|centimet(?:er|re)s?|mm|inch(?:es)?|in\.?)\s*(?:piece(?:\s+of)?|chunk(?:\s+of)?|knob(?:\s+of)?|slice(?:\s+of)?)?\s+(?:of\s+)?(.*)/i);
+  const thumbMatch = !dimMatch && clean.match(/^(?:(?:a|an)\s+)?(\d+(?:\.\d+)?\s*)?(?:thumb(?:-sized)?(?:\s+(?:piece|chunk|knob))?)\s+(?:of\s+)?(.*)/i);
 
   if (dimMatch || thumbMatch) {
     let dimVal = 1;
@@ -714,7 +826,8 @@ export function parseIngredientString(rawStr, options = {}) {
 
     if (dimMatch) {
       dimVal = parseFloat(dimMatch[1]) || 1;
-      dimUnit = dimMatch[2].toLowerCase().startsWith('in') ? 'inch' : 'cm';
+      const rawU = dimMatch[2].toLowerCase();
+      dimUnit = rawU.startsWith('in') ? 'inch' : (rawU.startsWith('mm') ? 'mm' : 'cm');
       rawName = dimMatch[3].trim();
     } else {
       const count = parseFloat(thumbMatch[1]) || 1;
@@ -723,22 +836,42 @@ export function parseIngredientString(rawStr, options = {}) {
       rawName = thumbMatch[2].trim();
     }
 
-    const cmTotal = dimUnit === 'inch' ? dimVal * 2.54 : dimVal;
-    // Standard culinary conversion for ginger, turmeric, galangal: 1 cm ≈ 5g (2.5cm / 1 inch ≈ 12.5g)
-    const gramsPerCm = 5;
-    const calculatedGrams = Math.round(cmTotal * gramsPerCm * 10) / 10;
-    const cleanItemName = rawName.replace(/^(?:piece|chunk|slice)\s+(?:of\s+)?/i, '').trim();
-    const servingInfo = extractServingQualifier(cleanItemName);
     const baseNotes = `${dimVal}${dimUnit} piece`;
+    const finalized = finalizeIngredientName(rawName, [baseNotes]);
+
+    // Prefer explicit parenthetical metric/dimension measure if present (e.g. "2.5cm piece of ginger (about 15g)" or "thumb-sized piece (3cm) of ginger")
+    let explicitMeasure = null;
+    for (const pText of finalized.extractedParens) {
+      const m = extractExplicitMeasureFromParenthetical(pText);
+      if (m) { explicitMeasure = m; break; }
+    }
+
+    let finalQty;
+    let finalUnit = 'g';
+    let finalEstimated = true;
+    if (explicitMeasure && explicitMeasure.kind === 'metric') {
+      const norm = convertToStrictUnit(explicitMeasure.value, explicitMeasure.unit, finalized.rawCleaned);
+      finalQty = norm.qty;
+      finalUnit = norm.unit;
+      finalEstimated = norm.isEstimated;
+    } else if (explicitMeasure && explicitMeasure.kind === 'length') {
+      const cmExplicit = explicitMeasure.unit === 'inch' ? explicitMeasure.value * 2.54 : (explicitMeasure.unit === 'mm' ? explicitMeasure.value / 10 : explicitMeasure.value);
+      finalQty = Math.round(cmExplicit * 5 * 10) / 10;
+    } else {
+      const cmTotal = dimUnit === 'inch' ? dimVal * 2.54 : (dimUnit === 'mm' ? dimVal / 10 : dimVal);
+      // Standard culinary conversion for ginger, turmeric, galangal: 1 cm ≈ 5g (2.5cm / 1 inch ≈ 12.5g)
+      finalQty = Math.round(cmTotal * 5 * 10) / 10;
+    }
 
     return {
       raw: s,
-      qty: calculatedGrams,
-      unit: 'g',
-      isEstimated: true,
-      name: toTitleCase(servingInfo.name),
-      notes: servingInfo.isToServe ? `${baseNotes}, to serve` : baseNotes,
-      isToServe: servingInfo.isToServe
+      qty: finalQty,
+      unit: finalUnit,
+      isEstimated: finalEstimated,
+      isInvalidQtyUnit: false,
+      name: finalized.name,
+      notes: finalized.notes,
+      isToServe: finalized.isToServe
     };
   }
 
@@ -784,34 +917,9 @@ export function parseIngredientString(rawStr, options = {}) {
     }
   }
 
-  const servingInfo = extractServingQualifier(rawName || remainder);
-  let cleanedName = servingInfo.name;
-  let extraNotes = '';
-
-  const extractedParens = [];
-  cleanedName = cleanedName.replace(/\(([^)]*)\)/g, (_, inner) => {
-    const trimmedInner = inner.trim();
-    if (trimmedInner) extractedParens.push(trimmedInner);
-    return ' ';
-  }).replace(/\s+/g, ' ').trim();
-  extraNotes = extractedParens.join(', ');
-
-  if (cleanedName.includes(',')) {
-    const parts = cleanedName.split(',');
-    cleanedName = parts[0].trim();
-    const commaNotes = parts.slice(1).join(', ').trim();
-    extraNotes = extraNotes ? `${extraNotes}, ${commaNotes}` : commaNotes;
-  }
-
-  cleanedName = cleanedName.replace(/\*+/g, '').trim();
-  cleanedName = cleanedName.replace(/^(?:a|an)\s+/i, '').trim();
-  cleanedName = normalizeBritishEnglishIngredient(cleanedName);
-
-  if (/^(?:(vegetable|chicken|beef|fish|lamb|vegan|mushroom|onion)\s+)?stock\s*cubes?$/i.test(cleanedName)) {
-    const typeMatch = cleanedName.match(/^(vegetable|chicken|beef|fish|lamb|vegan|mushroom|onion)\b/i);
-    const stockType = typeMatch ? toTitleCase(typeMatch[1]) : 'Vegetable';
-    cleanedName = `${stockType} Stock Cube`;
-  }
+  const finalized = finalizeIngredientName(rawName || remainder);
+  const cleanedName = finalized.rawCleaned;
+  const extractedParens = finalized.extractedParens;
 
   // Prefer parenthetical metric g/ml over qty or container units (e.g. "2 onions (about 200g)" -> 200g; "1 can (full fat) coconut milk (400ml)" -> 400ml)
   const CONTAINER_UNIT_KEYS = new Set(['can', 'tin', 'pack', 'packet', 'jar', 'bottle', 'carton', 'pot', 'tub', 'bag', 'box', 'block']);
@@ -833,7 +941,6 @@ export function parseIngredientString(rawStr, options = {}) {
     }
   }
 
-  const combinedNotes = [extraNotes, servingInfo.isToServe ? 'to serve' : ''].filter(Boolean).join(', ');
   const normalised = convertToStrictUnit(effectiveQty, effectiveUnit, cleanedName);
   const isInvalidQtyUnit = Boolean(normalised.unit === 'qty' && isNonDiscreteBulkIngredient(cleanedName));
   return {
@@ -843,9 +950,9 @@ export function parseIngredientString(rawStr, options = {}) {
     isEstimated: normalised.isEstimated,
     isInvalidQtyUnit,
     isCloveCount: parsedUnit === 'clove',
-    name: toTitleCase(cleanedName),
-    notes: combinedNotes,
-    isToServe: servingInfo.isToServe
+    name: finalized.name,
+    notes: finalized.notes,
+    isToServe: finalized.isToServe
   };
 }
 
