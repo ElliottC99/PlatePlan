@@ -35,21 +35,21 @@ const gingerCm = parseIngredientString('2.5cm piece of fresh ginger');
 assert(gingerCm, 'Fresh ginger (cm) must parse');
 assert.strictEqual(gingerCm.name, 'Fresh Ginger', 'Name must be clean Fresh Ginger without piece of prefix');
 assert.strictEqual(gingerCm.unit, 'g', 'Length must convert to grams');
-assert.strictEqual(gingerCm.qty, 12.5, '2.5cm piece must calculate to 12.5g');
+assert.strictEqual(gingerCm.qty, 5, '2.5cm piece must calculate to 5g (2g/cm)');
 assert.strictEqual(gingerCm.notes, '2.5cm piece', 'Notes must preserve author dimension specification');
 
 const gingerInch = parseIngredientString('1 inch piece of fresh ginger');
 assert(gingerInch, 'Fresh ginger (inch) must parse');
 assert.strictEqual(gingerInch.name, 'Fresh Ginger');
 assert.strictEqual(gingerInch.unit, 'g');
-assert.strictEqual(gingerInch.qty, 12.7, '1 inch piece must calculate to 12.7g');
+assert.strictEqual(gingerInch.qty, 5.1, '1 inch piece must calculate to 5.1g (2.54cm * 2g/cm)');
 assert.strictEqual(gingerInch.notes, '1inch piece');
 
 const gingerThumb = parseIngredientString('thumb-sized piece of ginger');
 assert(gingerThumb, 'Thumb-sized piece of ginger must parse');
 assert.strictEqual(gingerThumb.name, 'Ginger');
 assert.strictEqual(gingerThumb.unit, 'g');
-assert.strictEqual(gingerThumb.qty, 12.5);
+assert.strictEqual(gingerThumb.qty, 5);
 
 console.log('✅ Test 2 Passed: Dimensioned produce converts to accurate gram weights with notes.');
 

@@ -225,6 +225,8 @@ const SECONDARY_UNIT_TOKEN = '(?:fl\\.?\\s*oz|fluid\\s+ounces?|oz|ounces?|lbs?|p
 const METRIC_LENGTH_TOKEN = '(?:cm|centimet(?:er|re)s?|mm|millimet(?:er|re)s?)';
 const IMPERIAL_LENGTH_TOKEN = '(?:inch(?:es)?|in\\.?)';
 const CONTAINER_NOUN_PATTERN = '(?:blocks?|packs?|packets?|packages?|tins?|cans?|jars?|pots?|tubs?|pouch(?:es)?|sachets?|cartons?|bottles?|bags?|box(?:es)?|bars?|loaves|loaf|rolls?)';
+const MEASURE_QUALIFIER_TOKEN = '(?:(?:scant|generous|heaped|heaping|level|rounded|about|approx\\.?|roughly|good|packed|firmly\\s+packed|lightly\\s+packed)\\s+)?';
+const GINGER_GRAMS_PER_CM = 2;
 
 /**
  * Extracts the best metric weight/volume (g, kg, ml, l) from a parenthetical string.
@@ -282,15 +284,15 @@ export function stripDualMetricImperialUnits(text) {
   if (!text || typeof text !== 'string') return '';
   let out = text.replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
 
-  const metricSlashSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\/\\s*${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\b`, 'gi');
-  const secSlashMetric = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\/\\s*(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\b`, 'gi');
-  const metricParenSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\)`, 'gi');
-  const secParenMetric = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\)`, 'gi');
-  const secSlashSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN})\\s*\\/\\s*${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\b`, 'gi');
-  const cmSlashIn = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\/\\s*${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}(?=\\s|$|[,;)])`, 'gi');
-  const inSlashCm = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\/\\s*(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})(?=\\s|$|[,;)])`, 'gi');
-  const cmParenIn = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\)`, 'gi');
-  const inParenCm = new RegExp(`\\b${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\(\\s*(?:about\\s+|approx\\.?\\s+)?(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\)`, 'gi');
+  const metricSlashSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\/\\s*${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\b`, 'gi');
+  const secSlashMetric = new RegExp(`\\b${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\/\\s*(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\b`, 'gi');
+  const metricParenSec = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\(\\s*${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\)`, 'gi');
+  const secParenMetric = new RegExp(`\\b${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\s*\\(\\s*${MEASURE_QUALIFIER_TOKEN}(${NUM_RANGE_TOKEN}\\s*${METRIC_UNIT_TOKEN})\\s*\\)`, 'gi');
+  const secSlashSec = new RegExp(`\\b(${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN})\\s*\\/\\s*${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${SECONDARY_UNIT_TOKEN}\\b`, 'gi');
+  const cmSlashIn = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\/\\s*${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}(?=\\s|$|[,;)])`, 'gi');
+  const inSlashCm = new RegExp(`\\b${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\/\\s*(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})(?=\\s|$|[,;)])`, 'gi');
+  const cmParenIn = new RegExp(`\\b(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\(\\s*${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\)`, 'gi');
+  const inParenCm = new RegExp(`\\b${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*${IMPERIAL_LENGTH_TOKEN}\\s*\\(\\s*${MEASURE_QUALIFIER_TOKEN}(${NUM_RANGE_TOKEN}\\s*${METRIC_LENGTH_TOKEN})\\s*\\)`, 'gi');
 
   // Loop up to 3 passes so 3-way chains like "120ml / 4 fl oz / 1/2 cup" collapse completely
   for (let pass = 0; pass < 3; pass++) {
@@ -715,7 +717,7 @@ export function parseIngredientString(rawStr, options = {}) {
     if (explicitMeasure) {
       if (explicitMeasure.kind === 'length') {
         const cmVal = explicitMeasure.unit === 'inch' ? explicitMeasure.value * 2.54 : (explicitMeasure.unit === 'mm' ? explicitMeasure.value / 10 : explicitMeasure.value);
-        normalised = { qty: Math.round(cmVal * 5 * 10) / 10, unit: 'g', isEstimated: true };
+        normalised = { qty: Math.round(cmVal * GINGER_GRAMS_PER_CM * 10) / 10, unit: 'g', isEstimated: true };
       } else {
         normalised = convertToStrictUnit(explicitMeasure.value, explicitMeasure.unit, finalized.rawCleaned);
       }
@@ -856,11 +858,11 @@ export function parseIngredientString(rawStr, options = {}) {
       finalEstimated = norm.isEstimated;
     } else if (explicitMeasure && explicitMeasure.kind === 'length') {
       const cmExplicit = explicitMeasure.unit === 'inch' ? explicitMeasure.value * 2.54 : (explicitMeasure.unit === 'mm' ? explicitMeasure.value / 10 : explicitMeasure.value);
-      finalQty = Math.round(cmExplicit * 5 * 10) / 10;
+      finalQty = Math.round(cmExplicit * GINGER_GRAMS_PER_CM * 10) / 10;
     } else {
       const cmTotal = dimUnit === 'inch' ? dimVal * 2.54 : (dimUnit === 'mm' ? dimVal / 10 : dimVal);
-      // Standard culinary conversion for ginger, turmeric, galangal: 1 cm ≈ 5g (2.5cm / 1 inch ≈ 12.5g)
-      finalQty = Math.round(cmTotal * 5 * 10) / 10;
+      // Peeled fresh ginger/turmeric/galangal root: 1 cm ≈ 2g (2.5cm thumb ≈ 5g, 4cm ≈ 8g)
+      finalQty = Math.round(cmTotal * GINGER_GRAMS_PER_CM * 10) / 10;
     }
 
     return {
@@ -893,9 +895,9 @@ export function parseIngredientString(rawStr, options = {}) {
     }
   }
 
-  // Defence-in-depth: strip any leftover leading slash secondary measure (e.g. "/ 1 tbsp ...", "/ 1/2 cup ...")
+  // Defence-in-depth: strip any leftover leading slash secondary measure (e.g. "/ scant 1/2 cup ...", "/ 1 tbsp ...")
   if (rawName) {
-    const leadingSlashMeasure = new RegExp(`^\\/\\s*(?:about\\s+|approx\\.?\\s+)?${NUM_RANGE_TOKEN}\\s*(?:${METRIC_UNIT_TOKEN}|${SECONDARY_UNIT_TOKEN})\\b\\s*`, 'i');
+    const leadingSlashMeasure = new RegExp(`^\\/\\s*${MEASURE_QUALIFIER_TOKEN}${NUM_RANGE_TOKEN}\\s*(?:${METRIC_UNIT_TOKEN}|${SECONDARY_UNIT_TOKEN})\\b\\s*`, 'i');
     while (leadingSlashMeasure.test(rawName)) {
       rawName = rawName.replace(leadingSlashMeasure, '').trim();
     }
