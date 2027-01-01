@@ -207,6 +207,24 @@ export function routeAction(actionName, target, event) {
     return true;
   }
 
+  if (normalizedAction === 'open-wizard-math-provenance') {
+    Promise.all([
+      import('../components/recipe/RecipeWizardState.js'),
+      import('../components/recipe/MathProvenanceModal.js')
+    ]).then(([ws, mp]) => {
+      const activeRec = ws.wizardState?.activeRecipe;
+      if (activeRec && typeof mp.openMathProvenanceModal === 'function') {
+        mp.openMathProvenanceModal({
+          recipe: activeRec,
+          variant: ws.wizardState?.activeVariant || 'original',
+          mealType: 'all',
+          activeProfile: 'everyone'
+        });
+      }
+    });
+    return true;
+  }
+
   if (normalizedAction === 'open-math-provenance') {
     const recipeId = ds.recipeId || target.getAttribute('data-recipe-id') || '';
     const variant = ds.variant || target.getAttribute('data-variant') || 'original';

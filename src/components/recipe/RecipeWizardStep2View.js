@@ -295,7 +295,7 @@ export function renderState2Mapping() {
             </span>
             <input type="text" id="wiz-step2-title" name="wiz_step2_title" aria-label="Recipe Title" value="${escapeAttr(toTitleCase(activeRecipe.title || 'Untitled Recipe'))}" placeholder="Recipe Title" style="font-size: 13.5px; font-weight: 700; color: var(--text, #0f172a); padding: 3px 8px; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; background: var(--surface, #fff); min-width: 200px; max-width: 280px;" />
             ${step2VariantToggleHtml}
-            <div id="wiz-step2-fit-badge-container" style="display: inline-flex; align-items: center;">
+            <div id="wiz-step2-fit-badge-container" data-action="open-wizard-math-provenance" title="Tap to inspect Math Provenance (exact ingredients, products & targets)" style="display: inline-flex; align-items: center; cursor: pointer;">
               ${fitTagHtml}
             </div>
             <div id="wiz-step2-macro-crossbar-container" style="display: inline-flex; align-items: center;">
